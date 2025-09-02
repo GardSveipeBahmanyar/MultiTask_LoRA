@@ -1,5 +1,5 @@
 import gymnasium as gym
-import metaworld
+import metaworld  # noqa: F401
 from stable_baselines3 import PPO
 
 seed = 42
