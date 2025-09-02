@@ -1,10 +1,13 @@
 # G12-LORA
+This repo uses uv, to get started start by installing it on your system:
+https://github.com/astral-sh/uv
 
-venv: 
+clone the repo and run the project like this:
 ```{bash}
-python -m venv .venv
+uv sync #creates a venv and install needed packages
 
-#activate venv
+uv run train.py #trains the model
 
-pip install -r requirements.txt
+uv run test.py #shows the trained model in metaworld
+
 ```
