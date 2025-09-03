@@ -6,6 +6,7 @@ from stable_baselines3.common.vec_env import SubprocVecEnv
 import os
 
 import argparse
+from datetime import datetime
 
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
@@ -37,6 +38,17 @@ if __name__ == "__main__":
         verbose=1,
         device="cpu",
     )
-    model.learn(total_timesteps=timesteps, log_interval=1)
 
-    model.save(model_folder + MT1_name)
+    try:
+        model.learn(total_timesteps=timesteps, log_interval=1)
+    except KeyboardInterrupt:
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        interrupt_path = os.path.join(model_folder, f"{MT1_name}_interrupt_{ts}")
+        os.makedirs(model_folder, exist_ok=True)
+        model.save(interrupt_path)
+        print(f"\nInterrupted by user. Model saved to: {interrupt_path}")
+    else:
+        final_path = os.path.join(model_folder, MT1_name)
+        os.makedirs(model_folder, exist_ok=True)
+        model.save(final_path)
+        print(f"Training complete. Model saved to: {final_path}")
