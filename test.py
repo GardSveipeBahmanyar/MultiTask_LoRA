@@ -1,10 +1,16 @@
+import argparse
 import gymnasium as gym
 import metaworld  # noqa: F401
 from stable_baselines3 import PPO
 
 seed = 42
 model_folder = "models/"
-MT1_name = "lever-pull-v3"
+parser = argparse.ArgumentParser()
+parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
+args = parser.parse_args()
+MT1_name = args.mt1_name
+
+
 env = gym.make(
     "Meta-World/MT1",
     env_name=MT1_name,
@@ -21,4 +27,4 @@ while True:
     obs, reward, terminated, truncated, info = env.step(a)
     env.render()
     if terminated or truncated:
-        break
+        obs, info = env.reset()
