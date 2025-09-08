@@ -3,6 +3,7 @@ import metaworld  # noqa: F401
 from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
+from stable_baselines3.common.policies import ActorCriticPolicy
 import os
 
 import argparse
@@ -13,7 +14,8 @@ os.environ["MKL_NUM_THREADS"] = "1"
 
 import torch
 
-torch.set_num_threads(1)
+nthreads = 16
+torch.set_num_threads(nthreads)
 
 seed = 42
 model_folder = "models/"
@@ -30,13 +32,15 @@ def make_single():
 
 
 if __name__ == "__main__":
-    venv = make_vec_env(make_single, n_envs=1, vec_env_cls=SubprocVecEnv)
+    venv = make_vec_env(make_single, n_envs=nthreads, vec_env_cls=SubprocVecEnv)
 
     model = PPO(
-        "MlpPolicy",
+        # "MlpPolicy",
+        ActorCriticPolicy,
         venv,
         verbose=1,
         device="cpu",
+        policy_kwargs=dict(net_arch=[128, 128, 128]),
     )
 
     try:
