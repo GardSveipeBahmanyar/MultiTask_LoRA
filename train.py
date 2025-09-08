@@ -4,7 +4,11 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
 from stable_baselines3.common.policies import ActorCriticPolicy
-from stable_baselines3.common.callbacks import EvalCallback, ProgressBarCallback, CallbackList
+from stable_baselines3.common.callbacks import (
+    EvalCallback,
+    ProgressBarCallback,
+    CallbackList,
+)
 import os
 
 import argparse
@@ -31,12 +35,18 @@ run_name = args.run_name
 
 torch.set_num_threads(nthreads)
 
+
 def make_single():
     return gym.make("Meta-World/MT1", env_name=MT1_name, seed=seed)
 
 
 if __name__ == "__main__":
-    run_folder = os.path.join(model_folder, run_name if run_name else f"{MT1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
+    run_folder = os.path.join(
+        model_folder,
+        run_name
+        if run_name
+        else f"{MT1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
+    )
     venv = make_vec_env(make_single, n_envs=nthreads, vec_env_cls=SubprocVecEnv)
 
     evalenv = make_single()
