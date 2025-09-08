@@ -16,7 +16,11 @@ model = PPO(
     "MlpPolicy",
     env,
     verbose=1,
+    device = "cpu",
+    tensorboard_log="log"
 )
 model.learn(total_timesteps=timesteps, log_interval=4)
 
 model.save(model_folder + MT1_name)
+
+#/root/G12-LORA/log/PPO_2
