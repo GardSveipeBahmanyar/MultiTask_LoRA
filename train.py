@@ -26,18 +26,17 @@ timesteps = int(args.timesteps)
 
 
 def make_single():
-    return gym.make("Meta-World/MT1", env_name=MT1_name, seed=seed)
+    return gym.make(
+        "Meta-World/MT1",
+        env_name=MT1_name,
+        seed=seed,
+    )
 
 
 if __name__ == "__main__":
     venv = make_vec_env(make_single, n_envs=1, vec_env_cls=SubprocVecEnv)
 
-    model = PPO(
-        "MlpPolicy",
-        venv,
-        verbose=1,
-        device="cpu",
-    )
+    model = PPO("MlpPolicy", venv, verbose=1, device="cpu", tensorboard_log="log")
 
     try:
         model.learn(total_timesteps=timesteps, log_interval=1)

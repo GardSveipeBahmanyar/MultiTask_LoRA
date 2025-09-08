@@ -11,5 +11,6 @@ dependencies = [
     "opencv-python>=4.11.0.86",
     "packaging>=25.0",
     "stable-baselines3>=2.7.0",
+    "tensorboard>=2.20.0",
     "torch>=2.8.0",
 ]
