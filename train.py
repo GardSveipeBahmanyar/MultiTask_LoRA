@@ -14,18 +14,19 @@ os.environ["MKL_NUM_THREADS"] = "1"
 
 import torch
 
-nthreads = 16
-torch.set_num_threads(nthreads)
-
-seed = 42
 model_folder = "models/"
 parser = argparse.ArgumentParser()
 parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
 parser.add_argument("--timesteps", type=float, default=1e7)
+parser.add_argument("--nthreads", type=int, default=1)
+parser.add_argument("--seed", type=int, default=12)
 args = parser.parse_args()
 MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
+nthreads = args.nthreads
+seed = args.seed
 
+torch.set_num_threads(nthreads)
 
 def make_single():
     return gym.make("Meta-World/MT1", env_name=MT1_name, seed=seed)
