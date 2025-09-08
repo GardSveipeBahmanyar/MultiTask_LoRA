@@ -4,6 +4,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
 from stable_baselines3.common.policies import ActorCriticPolicy
+from stable_baselines3.common.callbacks import EvalCallback, ProgressBarCallback, CallbackList
 import os
 
 import argparse
@@ -20,11 +21,13 @@ parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
 parser.add_argument("--timesteps", type=float, default=1e7)
 parser.add_argument("--nthreads", type=int, default=1)
 parser.add_argument("--seed", type=int, default=12)
+parser.add_argument("--run_name", type=str, default="")
 args = parser.parse_args()
 MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
 nthreads = args.nthreads
 seed = args.seed
+run_name = args.run_name
 
 torch.set_num_threads(nthreads)
 
@@ -33,7 +36,21 @@ def make_single():
 
 
 if __name__ == "__main__":
+    run_folder = os.path.join(model_folder, run_name if run_name else f"{MT1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
     venv = make_vec_env(make_single, n_envs=nthreads, vec_env_cls=SubprocVecEnv)
+
+    evalenv = make_single()
+    eval_callback = EvalCallback(
+        evalenv,
+        best_model_save_path=run_folder,
+        log_path=run_folder,
+        eval_freq=5000,
+        n_eval_episodes=5,
+        deterministic=True,
+        render=False,
+    )
+    progress_callback = ProgressBarCallback()
+    callback = CallbackList([eval_callback, progress_callback])
 
     model = PPO(
         # "MlpPolicy",
@@ -45,15 +62,15 @@ if __name__ == "__main__":
     )
 
     try:
-        model.learn(total_timesteps=timesteps, log_interval=1)
+        model.learn(total_timesteps=timesteps, log_interval=1, callback=callback)
     except KeyboardInterrupt:
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-        interrupt_path = os.path.join(model_folder, f"{MT1_name}_interrupt_{ts}")
-        os.makedirs(model_folder, exist_ok=True)
+        interrupt_path = os.path.join(run_folder, f"{MT1_name}_interrupt_{ts}")
+        os.makedirs(run_folder, exist_ok=True)
         model.save(interrupt_path)
         print(f"\nInterrupted by user. Model saved to: {interrupt_path}")
     else:
-        final_path = os.path.join(model_folder, MT1_name)
-        os.makedirs(model_folder, exist_ok=True)
+        final_path = os.path.join(run_folder, MT1_name)
+        os.makedirs(run_folder, exist_ok=True)
         model.save(final_path)
         print(f"Training complete. Model saved to: {final_path}")
