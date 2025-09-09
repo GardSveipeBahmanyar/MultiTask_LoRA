@@ -1,21 +1,17 @@
+import os
 import gymnasium as gym
 import metaworld  # noqa: F401
+import mlflow
 from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
-import os
-
 import argparse
 from datetime import datetime
 
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
+from mlflow_setup import MLflowCallback, log_model
+from git import Repo
 
-import torch
 
-torch.set_num_threads(1)
-
-seed = 42
 model_folder = "models/"
 parser = argparse.ArgumentParser()
 parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
@@ -29,25 +25,34 @@ def make_single():
     return gym.make(
         "Meta-World/MT1",
         env_name=MT1_name,
-        seed=seed,
     )
 
 
 if __name__ == "__main__":
     venv = make_vec_env(make_single, n_envs=1, vec_env_cls=SubprocVecEnv)
 
-    model = PPO("MlpPolicy", venv, verbose=1, device="cpu", tensorboard_log="log")
-
-    try:
-        model.learn(total_timesteps=timesteps, log_interval=1)
-    except KeyboardInterrupt:
-        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-        interrupt_path = os.path.join(model_folder, f"{MT1_name}_interrupt_{ts}")
-        os.makedirs(model_folder, exist_ok=True)
-        model.save(interrupt_path)
-        print(f"\nInterrupted by user. Model saved to: {interrupt_path}")
-    else:
-        final_path = os.path.join(model_folder, MT1_name)
-        os.makedirs(model_folder, exist_ok=True)
-        model.save(final_path)
-        print(f"Training complete. Model saved to: {final_path}")
+    model = PPO(
+        "MlpPolicy",
+        venv,
+        device="cpu",
+        verbose=1,
+        tensorboard_log="log",
+    )
+    with mlflow.start_run(run_name=MT1_name):
+        path = ""
+        try:
+            model.learn(
+                total_timesteps=timesteps,
+                log_interval=1,
+                callback=MLflowCallback(log_every=1000),
+            )
+        except KeyboardInterrupt:
+            ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+            path = os.path.join(model_folder, f"{MT1_name}_interrupt_{ts}")
+            print(f"\nInterrupted by user. Model saved to: {path}")
+        else:
+            path = os.path.join(model_folder, MT1_name)
+            print(f"Training complete. Model saved to: {path}")
+        finally:
+            os.makedirs(model_folder, exist_ok=True)
+            log_model(path, model)
