@@ -31,7 +31,11 @@ MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
 nthreads = args.nthreads
 seed = args.seed
-run_name = args.run_name
+run_name = (
+    args.run_name
+    if args.run_name
+    else f"{MT1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+)
 
 torch.set_num_threads(nthreads)
 
@@ -41,12 +45,7 @@ def make_single():
 
 
 if __name__ == "__main__":
-    run_folder = os.path.join(
-        model_folder,
-        run_name
-        if run_name
-        else f"{MT1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
-    )
+    run_folder = os.path.join(model_folder, run_name)
     venv = make_vec_env(make_single, n_envs=nthreads, vec_env_cls=SubprocVecEnv)
 
     evalenv = make_single()
@@ -69,10 +68,16 @@ if __name__ == "__main__":
         verbose=1,
         device="cpu",
         policy_kwargs=dict(net_arch=[128, 128, 128]),
+        tensorboard_log=os.path.join(run_folder, "tensorboard"),
     )
 
     try:
-        model.learn(total_timesteps=timesteps, log_interval=1, callback=callback)
+        model.learn(
+            total_timesteps=timesteps,
+            log_interval=1,
+            callback=callback,
+            tb_log_name=run_name,
+        )
     except KeyboardInterrupt:
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
         interrupt_path = os.path.join(run_folder, f"{MT1_name}_interrupt_{ts}")
