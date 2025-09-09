@@ -15,7 +15,7 @@ from git import Repo
 model_folder = "models/"
 parser = argparse.ArgumentParser()
 parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
-parser.add_argument("--timesteps", type=float, default=1e7)
+parser.add_argument("--timesteps", type=float, default=1e5)
 args = parser.parse_args()
 MT1_name = args.mt1_name
 timesteps = int(args.timesteps)

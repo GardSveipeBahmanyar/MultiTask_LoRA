@@ -20,3 +20,7 @@ uv run train.py --mt1_name <task_name_v3> --trainingsteps <num_trainingsteps>
 a list of possible task names can be found here: https://github.com/Farama-Foundation/Metaworld/tree/master/metaworld/envs (by removing sawyer and replacing "_" with "-")
 
 trainingsteps can be suplied as a float (ex: 1e7)
+
+## Mlflow
+
+Every training run is saved to our mlflow server. It can be reached at http://158.39.48.155:8885
