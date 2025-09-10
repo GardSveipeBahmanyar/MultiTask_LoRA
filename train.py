@@ -17,9 +17,11 @@ model_folder = "models/"
 parser = argparse.ArgumentParser()
 parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
 parser.add_argument("--timesteps", type=float, default=1e6)
+parser.add_argument("--n_envs", type=int, default=1)
 args = parser.parse_args()
 MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
+n_envs = args.n_envs
 
 
 def make_single():
