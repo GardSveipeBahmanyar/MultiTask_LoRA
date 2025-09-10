@@ -1,6 +1,7 @@
 import os
 import gymnasium as gym
 import metaworld  # noqa: F401
+import torch as th
 import mlflow
 from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
@@ -15,7 +16,7 @@ from git import Repo
 model_folder = "models/"
 parser = argparse.ArgumentParser()
 parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
-parser.add_argument("--timesteps", type=float, default=1e5)
+parser.add_argument("--timesteps", type=float, default=1e6)
 args = parser.parse_args()
 MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
@@ -31,9 +32,19 @@ def make_single():
 if __name__ == "__main__":
     venv = make_vec_env(make_single, n_envs=1, vec_env_cls=SubprocVecEnv)
 
+    policy_kwargs = dict(
+        activation_fn=th.nn.ReLU,
+        # three hidden layers of 400 units for BOTH actor (pi) and critic (vf)
+        net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
+        # SB3 uses orthogonal init by default; MetaWorld repo uses He/Kaiming.
+        # Turning this off makes SB3 closer to that setup.
+        ortho_init=False,
+    )
+
     model = PPO(
         "MlpPolicy",
         venv,
+        policy_kwargs=policy_kwargs,
         device="cpu",
         verbose=1,
         tensorboard_log="log",

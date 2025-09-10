@@ -1,6 +1,8 @@
 from git import Repo
 import mlflow
+from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
+from pathlib import Path
 
 METRICS_TO_DROP = ("train/clip_range", "train/learning_rate", "train/n_updates")
 
@@ -30,7 +32,12 @@ mlflow.set_tracking_uri(MLFLOW_URI)
 mlflow.set_experiment(Repo(".").active_branch.name)
 
 
-def log_model(path, model):
+def log_model(path: str, model: PPO):
     model.save(path)
     mlflow.log_artifact(path + ".zip")
     mlflow.log_metric("timesteps", model.num_timesteps)
+
+
+def load_model(model_url: str) -> PPO:
+    local_path = mlflow.artifacts.download_artifacts(model_url)
+    return PPO.load(local_path)
