@@ -23,6 +23,8 @@ MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
 n_envs = args.n_envs
 
+n_steps = 16384
+
 
 def make_single():
     return gym.make(
@@ -32,24 +34,15 @@ def make_single():
 
 
 if __name__ == "__main__":
-    venv = make_vec_env(make_single, n_envs=1, vec_env_cls=SubprocVecEnv)
-
-    policy_kwargs = dict(
-        activation_fn=th.nn.ReLU,
-        # three hidden layers of 400 units for BOTH actor (pi) and critic (vf)
-        net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
-        # SB3 uses orthogonal init by default; MetaWorld repo uses He/Kaiming.
-        # Turning this off makes SB3 closer to that setup.
-        ortho_init=False,
-    )
-
+    venv = make_vec_env(make_single, n_envs=n_envs, vec_env_cls=SubprocVecEnv)
+    n_steps = n_steps // n_envs
     model = PPO(
         "MlpPolicy",
         venv,
-        policy_kwargs=policy_kwargs,
         device="cpu",
         verbose=1,
         tensorboard_log="log",
+        n_steps=n_steps,
     )
     with mlflow.start_run(run_name=MT1_name):
         path = ""

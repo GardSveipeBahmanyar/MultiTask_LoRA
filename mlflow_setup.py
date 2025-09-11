@@ -1,8 +1,9 @@
 from git import Repo
 import mlflow
+from mlflow.tracking import MlflowClient
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
-from pathlib import Path
+
 
 METRICS_TO_DROP = ("train/clip_range", "train/learning_rate", "train/n_updates")
 
@@ -38,6 +39,12 @@ def log_model(path: str, model: PPO):
     mlflow.log_metric("timesteps", model.num_timesteps)
 
 
-def load_model(model_url: str) -> PPO:
-    local_path = mlflow.artifacts.download_artifacts(model_url)
-    return PPO.load(local_path)
+def load_model(run_id: str) -> tuple[PPO, str]:
+    mlflow.artifacts.download_artifacts(run_id=run_id, dst_path="models")
+    artifacts = MlflowClient().list_artifacts(run_id)
+    assert len(artifacts)
+    assert artifacts[0].path[-4:] == ".zip"
+
+    mt1_name = str(mlflow.get_run(run_id).info.run_name)
+
+    return PPO.load("models/" + artifacts[0].path[:-4]), mt1_name
