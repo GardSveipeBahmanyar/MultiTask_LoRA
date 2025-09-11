@@ -17,6 +17,8 @@ import os
 import argparse
 from datetime import datetime
 
+from mlflow_setup import MLflowCallback, log_model
+
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 
@@ -28,6 +30,7 @@ parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
 parser.add_argument("--timesteps", type=float, default=1e6)
 parser.add_argument("--n_envs", type=int, default=1)
 parser.add_argument("--nthreads", type=int, default=1)
+parser.add_argument("--n_steps", type=int, default=2048)
 parser.add_argument("--seed", type=int, default=12)
 parser.add_argument("--run_name", type=str, default="")
 args = parser.parse_args()
@@ -35,7 +38,7 @@ MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
 n_envs = args.n_envs
 
-n_steps = 16384
+n_steps = args.n_steps
 nthreads = args.nthreads
 seed = args.seed
 run_name = (
@@ -69,16 +72,22 @@ if __name__ == "__main__":
         render=False,
     )
     progress_callback = ProgressBarCallback()
-    callback = CallbackList([eval_callback, progress_callback])
+    callback = CallbackList([eval_callback, progress_callback, MLflowCallback()])
+
+    policy_kwargs = dict(
+        activation_fn=th.nn.ReLU,
+        net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
+    )
 
     model = PPO(
         # "MlpPolicy",
         ActorCriticPolicy,
         venv,
+        policy_kwargs=policy_kwargs,
         device="cpu",
         verbose=1,
-        tensorboard_log="log",
-        n_steps=n_steps,
+        # tensorboard_log="log",
+        n_steps=n_steps // nthreads,
     )
     with mlflow.start_run(run_name=MT1_name):
         path = ""
@@ -86,15 +95,16 @@ if __name__ == "__main__":
             model.learn(
                 total_timesteps=timesteps,
                 log_interval=1,
-                callback=MLflowCallback(log_every=1000),
+                callback=callback,
+                # tb_log_name=run_name,
             )
         except KeyboardInterrupt:
             ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-            path = os.path.join(model_folder, f"{MT1_name}_interrupt_{ts}")
+            path = os.path.join(run_folder, f"{MT1_name}_interrupt_{ts}")
             print(f"\nInterrupted by user. Model saved to: {path}")
         else:
-            path = os.path.join(model_folder, MT1_name)
+            path = os.path.join(run_folder, MT1_name)
             print(f"Training complete. Model saved to: {path}")
         finally:
             os.makedirs(model_folder, exist_ok=True)
-            log_model(path, model)
+            log_model(path, run_folder, model)

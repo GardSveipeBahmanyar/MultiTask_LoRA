@@ -33,9 +33,9 @@ mlflow.set_tracking_uri(MLFLOW_URI)
 mlflow.set_experiment(Repo(".").active_branch.name)
 
 
-def log_model(path: str, model: PPO):
+def log_model(path: str, run_folder: str, model: PPO):
     model.save(path)
-    mlflow.log_artifact(path + ".zip")
+    mlflow.log_artifacts(run_folder)
     mlflow.log_metric("timesteps", model.num_timesteps)
 
 
