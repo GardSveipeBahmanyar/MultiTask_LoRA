@@ -1,5 +1,8 @@
+import os
 import gymnasium as gym
 import metaworld  # noqa: F401
+import torch as th
+import mlflow
 from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
@@ -22,13 +25,17 @@ import torch
 model_folder = "models/"
 parser = argparse.ArgumentParser()
 parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
-parser.add_argument("--timesteps", type=float, default=1e7)
+parser.add_argument("--timesteps", type=float, default=1e6)
+parser.add_argument("--n_envs", type=int, default=1)
 parser.add_argument("--nthreads", type=int, default=1)
 parser.add_argument("--seed", type=int, default=12)
 parser.add_argument("--run_name", type=str, default="")
 args = parser.parse_args()
 MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
+n_envs = args.n_envs
+
+n_steps = 16384
 nthreads = args.nthreads
 seed = args.seed
 run_name = (
@@ -41,7 +48,10 @@ torch.set_num_threads(nthreads)
 
 
 def make_single():
-    return gym.make("Meta-World/MT1", env_name=MT1_name, seed=seed)
+    return gym.make(
+        "Meta-World/MT1",
+        env_name=MT1_name,
+    )
 
 
 if __name__ == "__main__":
@@ -65,27 +75,26 @@ if __name__ == "__main__":
         # "MlpPolicy",
         ActorCriticPolicy,
         venv,
-        verbose=1,
         device="cpu",
-        policy_kwargs=dict(net_arch=[128, 128, 128]),
-        tensorboard_log=os.path.join(run_folder, "tensorboard"),
+        verbose=1,
+        tensorboard_log="log",
+        n_steps=n_steps,
     )
-
-    try:
-        model.learn(
-            total_timesteps=timesteps,
-            log_interval=1,
-            callback=callback,
-            tb_log_name=run_name,
-        )
-    except KeyboardInterrupt:
-        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-        interrupt_path = os.path.join(run_folder, f"{MT1_name}_interrupt_{ts}")
-        os.makedirs(run_folder, exist_ok=True)
-        model.save(interrupt_path)
-        print(f"\nInterrupted by user. Model saved to: {interrupt_path}")
-    else:
-        final_path = os.path.join(run_folder, MT1_name)
-        os.makedirs(run_folder, exist_ok=True)
-        model.save(final_path)
-        print(f"Training complete. Model saved to: {final_path}")
+    with mlflow.start_run(run_name=MT1_name):
+        path = ""
+        try:
+            model.learn(
+                total_timesteps=timesteps,
+                log_interval=1,
+                callback=MLflowCallback(log_every=1000),
+            )
+        except KeyboardInterrupt:
+            ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+            path = os.path.join(model_folder, f"{MT1_name}_interrupt_{ts}")
+            print(f"\nInterrupted by user. Model saved to: {path}")
+        else:
+            path = os.path.join(model_folder, MT1_name)
+            print(f"Training complete. Model saved to: {path}")
+        finally:
+            os.makedirs(model_folder, exist_ok=True)
+            log_model(path, model)
