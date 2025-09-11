@@ -10,9 +10,10 @@ METRICS_TO_DROP = ("train/clip_range", "train/learning_rate", "train/n_updates")
 
 
 class MLflowCallback(BaseCallback):
-    def __init__(self, log_every=1000):
+    def __init__(self, log_every=1000, run_path: str | None = None):
         super().__init__()
         self.log_every = log_every
+        self.run_path = run_path
 
     def _on_step(self) -> bool:
         if self.n_calls % self.log_every == 0:
@@ -26,6 +27,9 @@ class MLflowCallback(BaseCallback):
                     mlflow.log_metric(
                         k.split("/")[-1], float(v), step=self.num_timesteps
                     )
+            if self.run_path:
+                log_model(None, self.run_path, None)
+
         return True
 
 
@@ -34,10 +38,12 @@ mlflow.set_tracking_uri(MLFLOW_URI)
 mlflow.set_experiment(Repo(".").active_branch.name)
 
 
-def log_model(path: str, run_folder: str, model: PPO):
-    model.save(path)
+def log_model(path: str | None, run_folder: str, model: PPO | None):
+    if model and path:
+        model.save(path)
     mlflow.log_artifacts(run_folder)
-    mlflow.log_metric("timesteps", model.num_timesteps)
+    if model:
+        mlflow.log_metric("timesteps", model.num_timesteps)
 
 
 def first_match(strings: list[str], substring: str) -> str | None:

@@ -34,8 +34,8 @@ env = gym.make(
 obs, info = env.reset()  # reset the environment
 
 while True:
-    a, _ = model.predict(obs)
-    obs, reward, terminated, truncated, info = env.step(a)
-    env.render()
-    if terminated or truncated:
-        obs, info = env.reset()
+    for _ in range(100):
+        a, _ = model.predict(obs)
+        obs, reward, terminated, truncated, info = env.step(a)
+        env.render()
+    obs, info = env.reset()
