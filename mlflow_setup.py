@@ -1,3 +1,4 @@
+from typing import List
 from git import Repo
 import mlflow
 from mlflow.tracking import MlflowClient
@@ -39,12 +40,26 @@ def log_model(path: str, run_folder: str, model: PPO):
     mlflow.log_metric("timesteps", model.num_timesteps)
 
 
-def load_model(run_id: str) -> tuple[PPO, str]:
-    mlflow.artifacts.download_artifacts(run_id=run_id, dst_path="models")
-    artifacts = MlflowClient().list_artifacts(run_id)
-    assert len(artifacts)
-    assert artifacts[0].path[-4:] == ".zip"
+def first_match(strings: list[str], substring: str) -> str | None:
+    for s in strings:
+        if substring in s:
+            return s
+    return None
 
+
+def load_model(run_id: str, use_best: bool) -> tuple[PPO, str]:
     mt1_name = str(mlflow.get_run(run_id).info.run_name)
+    artifact_path = mlflow.artifacts.download_artifacts(
+        run_id=run_id, dst_path="models/" + run_id
+    )
+    artifacts = [x.path for x in MlflowClient().list_artifacts(run_id)]
+    assert isinstance(artifacts, list)
+    assert len(artifacts) and isinstance(artifacts[0], str)
+    if use_best:
+        artifact = first_match(artifacts, "best")  # type: ignore
+    else:
+        artifact = first_match(artifacts, mt1_name)
+    assert artifact
 
-    return PPO.load("models/" + artifacts[0].path[:-4]), mt1_name
+    print(f"using {artifact_path + artifact}")
+    return PPO.load(artifact_path + artifact), mt1_name
