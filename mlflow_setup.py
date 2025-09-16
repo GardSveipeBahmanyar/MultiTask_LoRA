@@ -10,9 +10,6 @@ from stable_baselines3.common.evaluation import evaluate_policy
 from render_gif import render_gif
 
 
-METRICS_TO_DROP = ("train/clip_range", "train/learning_rate", "train/n_updates")
-
-
 class MLflowCallback(BaseCallback):
     def __init__(
         self,
@@ -29,17 +26,6 @@ class MLflowCallback(BaseCallback):
 
     def _on_step(self) -> bool:
         if self.n_calls % self.log_every == 0:
-            vals = getattr(self.model.logger, "name_to_value", {})
-            filtered_vals = [
-                (k, v) for k, v in vals.items() if k not in METRICS_TO_DROP
-            ]
-            for k, v in filtered_vals:
-                if isinstance(v, (int, float)):
-                    # Use short metric names like before
-                    mlflow.log_metric(
-                        k.split("/")[-1], float(v), step=self.num_timesteps
-                    )
-
             if self.eval_env is not None:
                 rewards, lengths = evaluate_policy(
                     self.model,
