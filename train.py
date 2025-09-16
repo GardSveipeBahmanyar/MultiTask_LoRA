@@ -62,17 +62,30 @@ if __name__ == "__main__":
     venv = make_vec_env(make_single, n_envs=nthreads, vec_env_cls=SubprocVecEnv)
 
     evalenv = make_single()
+    eval_freq = 5000
+    n_eval_episodes = 5
+
     eval_callback = EvalCallback(
         evalenv,
         best_model_save_path=run_folder,
         log_path=run_folder,
-        eval_freq=5000,
-        n_eval_episodes=5,
+        eval_freq=eval_freq,
+        n_eval_episodes=n_eval_episodes,
         deterministic=True,
         render=False,
     )
-    progress_callback = ProgressBarCallback()
-    callback = CallbackList([eval_callback, progress_callback, MLflowCallback()])
+    callback = CallbackList(
+        [
+            eval_callback,
+            ProgressBarCallback(),
+            MLflowCallback(
+                run_path=run_folder,
+                log_every=eval_freq,
+                eval_env=evalenv,
+                n_eval_episodes=n_eval_episodes,
+            ),
+        ]
+    )
 
     policy_kwargs = dict(
         activation_fn=th.nn.ReLU,
@@ -107,4 +120,4 @@ if __name__ == "__main__":
             print(f"Training complete. Model saved to: {path}")
         finally:
             os.makedirs(model_folder, exist_ok=True)
-            log_model(path, run_folder, model)
+            log_model(path=path, run_folder=run_folder, model=model, mt1_name=MT1_name)
