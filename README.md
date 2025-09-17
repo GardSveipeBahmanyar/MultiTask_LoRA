@@ -24,3 +24,14 @@ trainingsteps can be suplied as a float (ex: 1e7)
 ## Mlflow
 
 Every training run is saved to our mlflow server. It can be reached at http://158.39.48.155:8885
+
+
+## MLnode
+
+to use this on the UiO MLNodes you need Mesa so it can render gifs on cpu:
+
+```{bash}
+module load Mesa/24.1.3-GCCcore-13.3.0
+```
+
+then clone the repo and run as described above
