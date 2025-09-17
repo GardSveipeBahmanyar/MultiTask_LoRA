@@ -120,7 +120,7 @@ def train(info: TrainingInfo):
     )
 
     evalenv = make_single(info.mt1_name)
-    calback_freq = 5000
+    callback_freq = 5000
     eval_multiplier = 2
     n_eval_episodes = 5
 
@@ -128,15 +128,15 @@ def train(info: TrainingInfo):
         evalenv,
         best_model_save_path=run_folder,
         log_path=run_folder,
-        eval_freq=calback_freq,
+        eval_freq=callback_freq,
         n_eval_episodes=n_eval_episodes,
         deterministic=True,
         render=False,
     )
-    success_calback = EvalSuccessRateCallback(
+    success_callback = EvalSuccessRateCallback(
         eval_env=evalenv,
         n_eval_episodes=100,
-        eval_freq=calback_freq * eval_multiplier,
+        eval_freq=callback_freq * eval_multiplier,
         success_threshold=0.9,
         verbose=1,
     )
@@ -146,13 +146,13 @@ def train(info: TrainingInfo):
             RenderGifCallback(
                 mt1_name=info.mt1_name,
                 save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
-                n_steps=calback_freq * eval_multiplier,
+                n_steps=callback_freq * eval_multiplier,
             ),
             eval_callback,
-            success_calback,
+            success_callback,
             MLflowCallback(
                 run_path=run_folder,
-                log_every=calback_freq,
+                log_every=callback_freq,
                 eval_env=evalenv,
                 n_eval_episodes=n_eval_episodes,
             ),
@@ -206,7 +206,7 @@ if __name__ == "__main__":
     model_folder = "models/"
     parser = argparse.ArgumentParser()
     parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
-    parser.add_argument("--timesteps", type=float, default=1e6)
+    parser.add_argument("--timesteps", type=float, default=1e7)
     parser.add_argument("--nthreads", type=int, default=1)
     parser.add_argument("--n_steps", type=int, default=2048)
     parser.add_argument("--seed", type=int, default=12)
