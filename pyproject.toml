@@ -5,14 +5,19 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "gitpython>=3.1.45",
     "gymnasium>=1.2.0",
+    "imageio[ffmpeg]>=2.37.0",
     "metaworld>=3.0.0",
+    "mlflow>=3.3.2",
     "numpy>=2.3.2",
     "opencv-python>=4.11.0.86",
     "packaging>=25.0",
-    "ruff>=0.12.11",
+    "pydantic>=2.11.7",
+    "rich>=14.1.0",
     "stable-baselines3>=2.7.0",
     "tensorboard>=2.20.0",
-    "tensorflow>=2.20.0",
+    "tensorboard>=2.20.0",
     "torch>=2.8.0",
+    "tqdm>=4.67.1",
 ]

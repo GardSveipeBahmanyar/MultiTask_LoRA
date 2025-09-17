@@ -1,56 +1,238 @@
+import os
+import torch
 import gymnasium as gym
 import metaworld  # noqa: F401
+import torch as th
+import mlflow
 from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
-import os
-
+from stable_baselines3.common.policies import ActorCriticPolicy
+from stable_baselines3.common.callbacks import (
+    EvalCallback,
+    ProgressBarCallback,
+    CallbackList,
+)
 import argparse
 from datetime import datetime
+from mlflow_setup import MLflowCallback, load_model, log_model
+from render_gif import RenderGifCallback
+from success_calback import EvalSuccessRateCallback
+from pydantic import BaseModel, model_validator
+from typing import Optional
 
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 
-import torch
 
-torch.set_num_threads(1)
+def make_single(mt1_name):
+    """
+    Create a single Meta-World MT1 environment for the specified task.
 
-seed = 42
-model_folder = "models/"
-parser = argparse.ArgumentParser()
-parser.add_argument("--mt1_name", type=str, default="lever-pull-v3") #Default task dersom den ikke får en inn som argument
-parser.add_argument("--timesteps", type=float, default=1e2) #Default verdi for timesteps dersom den ikke får noen som argument
-args = parser.parse_args()
-MT1_name = args.mt1_name #Tar inn task som argument
-timesteps = int(args.timesteps) #Tar inn timesteps som argument
+    Parameters
+    ----------
+    mt1_name : str
+        Name of the MT1 task (e.g., "lever-pull-v3").
+
+    Returns
+    -------
+    gym.Env
+        A newly constructed Gymnasium environment for the given task.
+    """
+    return gym.make(
+        "Meta-World/MT1",
+        env_name=mt1_name,
+    )
 
 
-def make_single():
-    return gym.make("Meta-World/MT1", env_name=MT1_name, seed=seed)
+class TrainingInfo(BaseModel):
+    """
+    Configuration container for a PPO training run.
+
+    Attributes
+    ----------
+    model_folder : str
+        Folder where run artifacts and models are written.
+    mt1_name : str
+        Meta-World MT1 task name.
+    timesteps : int
+        Total number of environment steps to train.
+    nthreads : int
+        Number of parallel environments/subprocesses.
+    n_steps : int
+        PPO rollout length; divided by `nthreads` when creating the model.
+    seed : int
+        Random seed for reproducibility.
+    run_name : str
+        Human-readable run name. If empty, it is auto-filled by `_set_run_name`.
+    run_id : Optional[str]
+        Existing MLflow run id to resume from; if provided, the corresponding model
+        is loaded and continued.
+    """
+
+    model_folder: str = "models/"
+    mt1_name: str = "lever-pull-v3"
+    timesteps: int = int(1e6)
+    nthreads: int = 1
+    n_steps: int = 2048
+    seed: int = 12
+    run_name: str = ""
+    run_id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _set_run_name(self):
+        """
+        Auto-populate `run_name` if not provided by combining the task name and the
+        current timestamp.
+
+        Returns
+        -------
+        TrainingInfo
+            The validated instance with `run_name` set.
+        """
+        if not self.run_name:
+            self.run_name = (
+                f"{self.mt1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+            )
+        return self
+
+
+def train(info: TrainingInfo):
+    """
+    Run PPO training on a Meta-World MT1 task with evaluation, logging, and artifacts.
+
+    This constructs vectorized training and single evaluation environments, wires up
+    callbacks for progress, periodic GIF rendering, success-rate evaluation, and
+    MLflow logging, and then trains a PPO agent. On normal completion or keyboard
+    interrupt, the model and artifacts are saved under `info.model_folder/info.run_name`.
+
+    Parameters
+    ----------
+    info : TrainingInfo
+        Structured configuration for the training run.
+    """
+    run_folder = os.path.join(info.model_folder, info.run_name)
+
+    venv = make_vec_env(
+        lambda: make_single(info.mt1_name),
+        n_envs=info.nthreads,
+        vec_env_cls=SubprocVecEnv,
+    )
+
+    evalenv = make_single(info.mt1_name)
+    calback_freq = 5000
+    eval_multiplier = 2
+    n_eval_episodes = 5
+
+    eval_callback = EvalCallback(
+        evalenv,
+        best_model_save_path=run_folder,
+        log_path=run_folder,
+        eval_freq=calback_freq,
+        n_eval_episodes=n_eval_episodes,
+        deterministic=True,
+        render=False,
+    )
+    success_calback = EvalSuccessRateCallback(
+        eval_env=evalenv,
+        n_eval_episodes=100,
+        eval_freq=calback_freq * eval_multiplier,
+        success_threshold=0.9,
+        verbose=1,
+    )
+    callback = CallbackList(
+        [
+            ProgressBarCallback(),
+            RenderGifCallback(
+                mt1_name=info.mt1_name,
+                save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
+                n_steps=calback_freq * eval_multiplier,
+            ),
+            eval_callback,
+            success_calback,
+            MLflowCallback(
+                run_path=run_folder,
+                log_every=calback_freq,
+                eval_env=evalenv,
+                n_eval_episodes=n_eval_episodes,
+            ),
+        ]
+    )
+
+    policy_kwargs = dict(
+        activation_fn=th.nn.ReLU,
+        net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
+    )
+    if info.run_id:
+        model, old_mt1_name = load_model(run_id=info.run_id, use_best=False, env=venv)
+        print(
+            f"Further training a model trained for the task {old_mt1_name} for the new task {info.mt1_name}"
+        )
+    else:
+        model = PPO(
+            # "MlpPolicy",
+            ActorCriticPolicy,
+            venv,
+            policy_kwargs=policy_kwargs,
+            device="cpu",
+            verbose=1,
+            # tensorboard_log="log",
+            n_steps=info.n_steps // info.nthreads,
+        )
+    with mlflow.start_run(run_name=info.mt1_name):
+        path = ""
+        try:
+            model.learn(
+                total_timesteps=info.timesteps,
+                log_interval=1,
+                callback=callback,
+                # tb_log_name=run_name,
+            )
+        except KeyboardInterrupt:
+            ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+            path = os.path.join(run_folder, f"{info.mt1_name}_interrupt_{ts}")
+            print(f"\nInterrupted by user. Model saved to: {path}")
+        else:
+            path = os.path.join(run_folder, info.mt1_name)
+            print(f"Training complete. Model saved to: {path}")
+        finally:
+            os.makedirs(info.model_folder, exist_ok=True)
+            log_model(
+                path=path, run_folder=run_folder, model=model, mt1_name=info.mt1_name
+            )
 
 
 if __name__ == "__main__":
-    venv = make_vec_env(make_single, n_envs=1, vec_env_cls=SubprocVecEnv)
+    model_folder = "models/"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
+    parser.add_argument("--timesteps", type=float, default=1e6)
+    parser.add_argument("--nthreads", type=int, default=1)
+    parser.add_argument("--n_steps", type=int, default=2048)
+    parser.add_argument("--seed", type=int, default=12)
+    parser.add_argument("--run_name", type=str, default="")
+    parser.add_argument("--run_id", type=str, default="")
+    args = parser.parse_args()
+    MT1_name = args.mt1_name
+    timesteps = int(args.timesteps)
 
-    model = PPO(  #bruker stable baselines sin ppo rl learning metode
-        "MlpPolicy",
-        venv,
-        verbose=1,
-        device="cpu", #spesifiserer bruk av cpu for å kjøre simuleringen
-        tensorboard_logs = "log" #lager en tensorboard fil i en laget folder log
+    n_steps = args.n_steps
+    nthreads = args.nthreads
+    seed = args.seed
+    run_name = args.run_name if args.run_name else ""
+
+    run_id = args.run_id if len(args.run_id) else None
+
+    torch.set_num_threads(nthreads)
+
+    info = TrainingInfo(
+        model_folder=model_folder,
+        mt1_name=MT1_name,
+        timesteps=timesteps,
+        nthreads=nthreads,
+        n_steps=n_steps,
+        seed=seed,
+        run_name=run_name,
+        run_id=run_id,
     )
-
-    try:
-        model.learn(total_timesteps=timesteps, log_interval=1) #timesteps er satt til 1e2, men kan sendes som argument
-    except KeyboardInterrupt: #Dersom simuleringen blir avbrutt manuelt
-        ts = datetime.now().strftime("%Y%m%d-%H%M%S") #timestamp
-        interrupt_path = os.path.join(model_folder, f"{MT1_name}_interrupt_{ts}") #lagrer modellen, men gjør det tydelig at simuleringen ble interrupted
-        os.makedirs(model_folder, exist_ok=True)
-        model.save(interrupt_path)
-        print(f"\nInterrupted by user. Model saved to: {interrupt_path}") #utskrift
-    else: #Dersom simuleringen får fullføre
-        final_path = os.path.join(model_folder, MT1_name) #beskriver path til modellen dersom simuleringen ble fullført
-        os.makedirs(model_folder, exist_ok=True) #lager directory, eller suppresser feilmeldingen dersom det eksisterer, og lager en folder
-        model.save(final_path) #lagrer modellen som ble trent i simuleringen i folderen du nettopp lagde
-        print(f"Training complete. Model saved to: {final_path}") #utskrift
-
+    train(info)
