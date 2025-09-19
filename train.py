@@ -71,12 +71,13 @@ class TrainingInfo(BaseModel):
     """
 
     model_folder: str = "models/"
-    mt1_name: str = "lever-pull-v3"
-    timesteps: int = int(1e6)
-    nthreads: int = 1
-    n_steps: int = 2048
-    seed: int = 12
-    run_name: str = ""
+    mt1_name: str
+    timesteps: int
+    nthreads: int
+    n_steps: int
+    render_end_only: bool
+    seed: int
+    run_name: str
     run_id: Optional[str] = None
 
     @model_validator(mode="after")
@@ -147,6 +148,7 @@ def train(info: TrainingInfo):
                 mt1_name=info.mt1_name,
                 save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
                 n_steps=callback_freq * eval_multiplier,
+                enabled=not render_end_only,
             ),
             eval_callback,
             success_callback,
@@ -207,11 +209,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
     parser.add_argument("--timesteps", type=float, default=1e7)
-    parser.add_argument("--nthreads", type=int, default=1)
-    parser.add_argument("--n_steps", type=int, default=2048)
+    parser.add_argument("--nthreads", type=int, default=2)
+    parser.add_argument("--n_steps", type=int, default=4096)
     parser.add_argument("--seed", type=int, default=12)
     parser.add_argument("--run_name", type=str, default="")
     parser.add_argument("--run_id", type=str, default="")
+    parser.add_argument("--render_end_only", type=str, default="n")
     args = parser.parse_args()
     MT1_name = args.mt1_name
     timesteps = int(args.timesteps)
@@ -220,6 +223,7 @@ if __name__ == "__main__":
     nthreads = args.nthreads
     seed = args.seed
     run_name = args.run_name if args.run_name else ""
+    render_end_only = args.render_end_only != "n"
 
     run_id = args.run_id if len(args.run_id) else None
 
@@ -232,6 +236,7 @@ if __name__ == "__main__":
         nthreads=nthreads,
         n_steps=n_steps,
         seed=seed,
+        render_end_only=render_end_only,
         run_name=run_name,
         run_id=run_id,
     )

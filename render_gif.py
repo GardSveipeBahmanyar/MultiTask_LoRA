@@ -5,7 +5,9 @@ import imageio.v2 as iio
 
 from stable_baselines3.common.callbacks import BaseCallback
 import os
+
 os.environ["MUJOCO_GL"] = "osmesa"
+
 
 def render_gif(mt1_name: str, model: PPO, path: str):
     """
@@ -47,7 +49,12 @@ class RenderGifCallback(BaseCallback):
     """
 
     def __init__(
-        self, mt1_name: str, save_path: str, n_steps: int = 10000, verbose: int = 0
+        self,
+        mt1_name: str,
+        save_path: str,
+        n_steps: int = 10000,
+        verbose: int = 0,
+        enabled: bool = True,
     ):
         """
         Parameters
