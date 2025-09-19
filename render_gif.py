@@ -1,3 +1,4 @@
+import sys
 import numpy as np
 from stable_baselines3 import PPO
 import gymnasium as gym
@@ -6,7 +7,11 @@ import imageio.v2 as iio
 from stable_baselines3.common.callbacks import BaseCallback
 import os
 
-os.environ["MUJOCO_GL"] = "osmesa"
+if sys.platform.startswith("linux"):
+    # Headless Linux servers often need osmesa or egl
+    os.environ.setdefault("MUJOCO_GL", "osmesa")
+else:
+    os.environ.pop("MUJOCO_GL", None)
 
 
 def render_gif(mt1_name: str, model: PPO, path: str):

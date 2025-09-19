@@ -20,29 +20,13 @@ from render_gif import RenderGifCallback
 from success_calback import EvalSuccessRateCallback
 from pydantic import BaseModel, model_validator
 from typing import Optional
+import warnings
 
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 
-
-def make_single(mt1_name):
-    """
-    Create a single Meta-World MT1 environment for the specified task.
-
-    Parameters
-    ----------
-    mt1_name : str
-        Name of the MT1 task (e.g., "lever-pull-v3").
-
-    Returns
-    -------
-    gym.Env
-        A newly constructed Gymnasium environment for the given task.
-    """
-    return gym.make(
-        "Meta-World/MT1",
-        env_name=mt1_name,
-    )
+warnings.filterwarnings("ignore", message=".*Box observation space.*")
+warnings.filterwarnings("ignore", message=".*not within the observation space.*")
 
 
 class TrainingInfo(BaseModel):
@@ -73,28 +57,31 @@ class TrainingInfo(BaseModel):
     model_folder: str = "models/"
     mt1_name: str
     timesteps: int
-    nthreads: int
+    n_threads: int
     n_steps: int
+    metrics_logging_freq: int
+    eval_calback_freq: int = 0
+    stopp_calback_freq: int = 0
     render_end_only: bool
     seed: int
     run_name: str
     run_id: Optional[str] = None
 
+    # Populate Optional fields if not initialized
     @model_validator(mode="after")
     def _set_run_name(self):
-        """
-        Auto-populate `run_name` if not provided by combining the task name and the
-        current timestamp.
-
-        Returns
-        -------
-        TrainingInfo
-            The validated instance with `run_name` set.
-        """
         if not self.run_name:
             self.run_name = (
                 f"{self.mt1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _set_freqs(self):
+        if not self.eval_calback_freq:
+            self.eval_calback_freq = self.metrics_logging_freq * 5
+        if not self.stopp_calback_freq:
+            self.stopp_calback_freq = self.eval_calback_freq * 4
         return self
 
 
@@ -114,31 +101,35 @@ def train(info: TrainingInfo):
     """
     run_folder = os.path.join(info.model_folder, info.run_name)
 
+    def make_single():
+        return gym.make(
+            "Meta-World/MT1",
+            env_name=info.mt1_name,
+        )
+
     venv = make_vec_env(
-        lambda: make_single(info.mt1_name),
-        n_envs=info.nthreads,
+        make_single,
+        n_envs=info.n_threads,
         vec_env_cls=SubprocVecEnv,
     )
-
-    evalenv = make_single(info.mt1_name)
-    callback_freq = 5000
-    eval_multiplier = 2
     n_eval_episodes = 5
+
+    evalenv = make_single()
 
     eval_callback = EvalCallback(
         evalenv,
         best_model_save_path=run_folder,
         log_path=run_folder,
-        eval_freq=callback_freq,
+        eval_freq=info.eval_calback_freq,
         n_eval_episodes=n_eval_episodes,
         deterministic=True,
         render=False,
     )
     success_callback = EvalSuccessRateCallback(
         eval_env=evalenv,
-        n_eval_episodes=100,
-        eval_freq=callback_freq * eval_multiplier,
-        success_threshold=0.9,
+        n_eval_episodes=50,
+        eval_freq=info.stopp_calback_freq,
+        success_threshold=0.95,
         verbose=1,
     )
     callback = CallbackList(
@@ -147,14 +138,14 @@ def train(info: TrainingInfo):
             RenderGifCallback(
                 mt1_name=info.mt1_name,
                 save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
-                n_steps=callback_freq * eval_multiplier,
+                n_steps=info.stopp_calback_freq,
                 enabled=not render_end_only,
             ),
             eval_callback,
             success_callback,
             MLflowCallback(
                 run_path=run_folder,
-                log_every=callback_freq,
+                log_every=info.metrics_logging_freq,
                 eval_env=evalenv,
                 n_eval_episodes=n_eval_episodes,
             ),
@@ -179,7 +170,7 @@ def train(info: TrainingInfo):
             device="cpu",
             verbose=1,
             # tensorboard_log="log",
-            n_steps=info.n_steps // info.nthreads,
+            n_steps=info.n_steps // info.n_threads,
         )
     with mlflow.start_run(run_name=info.mt1_name):
         path = ""
@@ -207,14 +198,15 @@ def train(info: TrainingInfo):
 if __name__ == "__main__":
     model_folder = "models/"
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
+    parser.add_argument("--mt1_name", type=str, default="pick-place-v3")
     parser.add_argument("--timesteps", type=float, default=1e7)
-    parser.add_argument("--nthreads", type=int, default=2)
-    parser.add_argument("--n_steps", type=int, default=4096)
+    parser.add_argument("--nthreads", type=int, default=4)
+    parser.add_argument("--n_steps", type=int, default=8194)
     parser.add_argument("--seed", type=int, default=12)
     parser.add_argument("--run_name", type=str, default="")
     parser.add_argument("--run_id", type=str, default="")
     parser.add_argument("--render_end_only", type=str, default="n")
+    parser.add_argument("--logging_freq", type=int, default=5000)
     args = parser.parse_args()
     MT1_name = args.mt1_name
     timesteps = int(args.timesteps)
@@ -226,6 +218,7 @@ if __name__ == "__main__":
     render_end_only = args.render_end_only != "n"
 
     run_id = args.run_id if len(args.run_id) else None
+    logging_freq = args.logging_freq
 
     torch.set_num_threads(nthreads)
 
@@ -233,11 +226,12 @@ if __name__ == "__main__":
         model_folder=model_folder,
         mt1_name=MT1_name,
         timesteps=timesteps,
-        nthreads=nthreads,
+        n_threads=nthreads,
         n_steps=n_steps,
         seed=seed,
         render_end_only=render_end_only,
         run_name=run_name,
         run_id=run_id,
+        metrics_logging_freq=logging_freq,
     )
     train(info)
