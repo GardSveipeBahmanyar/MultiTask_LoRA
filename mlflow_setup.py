@@ -141,7 +141,7 @@ def first_match(strings: list[str], substring: str) -> str | None:
         The first matching string, or None if no element contains the substring.
     """
     for s in strings:
-        if substring in s:
+        if substring in s and "zip" in s:
             return s
     return None
 
