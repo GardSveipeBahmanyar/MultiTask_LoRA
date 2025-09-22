@@ -5,7 +5,7 @@ import mlflow
 from mlflow.tracking import MlflowClient
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
-from stable_baselines3.common.env_util import VecEnv
+from stable_baselines3.common.vec_env import SubprocVecEnv
 from stable_baselines3.common.evaluation import evaluate_policy
 import gymnasium as gym
 
@@ -56,15 +56,6 @@ class MLflowCallback(BaseCallback):
             True to continue training.
         """
         if self.n_calls % self.log_every == 0:
-            if hasattr(self, "logger") and hasattr(self.logger, "get_log_dict"):
-                vals = self.logger.get_log_dict()
-            else:
-                vals = getattr(self.logger, "name_to_value", {})
-
-            if "eval/success_rate" in vals:
-                mlflow.log_metric(
-                    "success_rate", vals["eval/success_rate"], step=self.num_timesteps
-                )
             if self.eval_env is not None:
                 rewards, lengths = evaluate_policy(
                     self.model,
@@ -147,7 +138,7 @@ def first_match(strings: list[str], substring: str) -> str | None:
 
 
 def load_model(
-    run_id: str, use_best: bool, env: gym.Env | VecEnv | None = None
+    run_id: str, use_best: bool, env: gym.Env | SubprocVecEnv | None = None
 ) -> tuple[PPO, str]:
     """
     Download artifacts for an MLflow run and load a PPO checkpoint.
