@@ -25,6 +25,8 @@ os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 
 
+
+
 def make_single(mt1_name):
     """
     Create a single Meta-World MT1 environment for the specified task.
@@ -74,7 +76,7 @@ class TrainingInfo(BaseModel):
     mt1_name: str = "lever-pull-v3"
     timesteps: int = int(1e6)
     nthreads: int = 1
-    n_steps: int = 2048
+    n_steps: int = 2048 * nthreads #added * nthreads
     seed: int = 12
     run_name: str = ""
     run_id: Optional[str] = None
@@ -176,7 +178,7 @@ def train(info: TrainingInfo):
             policy_kwargs=policy_kwargs,
             device="cpu",
             verbose=1,
-            # tensorboard_log="log",
+            ent_coef= 0.01, #added this shit
             n_steps=info.n_steps // info.nthreads,
         )
     with mlflow.start_run(run_name=info.mt1_name):
@@ -185,8 +187,7 @@ def train(info: TrainingInfo):
             model.learn(
                 total_timesteps=info.timesteps,
                 log_interval=1,
-                callback=callback,
-                # tb_log_name=run_name,
+                callback=callback
             )
         except KeyboardInterrupt:
             ts = datetime.now().strftime("%Y%m%d-%H%M%S")
