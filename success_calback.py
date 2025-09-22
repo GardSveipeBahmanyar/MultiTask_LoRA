@@ -1,3 +1,4 @@
+import mlflow
 import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
 
@@ -17,7 +18,7 @@ class EvalSuccessRateCallback(BaseCallback):
         n_eval_episodes=10,
         eval_freq=5000,
         success_threshold=None,
-        verbose=0,
+        verbose=1,
         deterministic=True,
     ):
         """
@@ -42,7 +43,6 @@ class EvalSuccessRateCallback(BaseCallback):
         self.eval_freq = eval_freq
         self.success_threshold = success_threshold
         self.deterministic = deterministic
-        self._steps_since_eval = 0
 
     def _on_step(self) -> bool:
         """
@@ -53,42 +53,41 @@ class EvalSuccessRateCallback(BaseCallback):
         bool
             False only when `success_threshold` is set and achieved; True otherwise.
         """
-        self._steps_since_eval += 1
-        if self._steps_since_eval < self.eval_freq:
-            return True
-        self._steps_since_eval = 0
+        if self.n_calls % self.eval_freq == 0:
+            print("Calculating successrate...")
+            episode_successes = []
+            for _ in range(self.n_eval_episodes):
+                obs, _ = self.eval_env.reset()
+                done = False
+                trunc = False
+                last_success = 0.0
+                while not (done or trunc):
+                    action, _ = self.model.predict(
+                        obs, deterministic=self.deterministic
+                    )
+                    obs, _, done, trunc, info = self.eval_env.step(action)
+                    # Meta-World v3 sets info["success"] as 0/1; record the latest
+                    if "success" in info:
+                        last_success = float(info["success"])
+                episode_successes.append(last_success)
 
-        # --- run evaluation and compute success rate ---
-        episode_successes = []
-        for _ in range(self.n_eval_episodes):
-            obs, _ = self.eval_env.reset()
-            done = False
-            trunc = False
-            last_success = 0.0
-            while not (done or trunc):
-                action, _ = self.model.predict(obs, deterministic=self.deterministic)
-                obs, _, done, trunc, info = self.eval_env.step(action)
-                # Meta-World v3 sets info["success"] as 0/1; record the latest
-                if "success" in info:
-                    last_success = float(info["success"])
-            episode_successes.append(last_success)
+            success_rate = float(np.mean(episode_successes))
+            self.logger.record("eval/success_rate", success_rate)
+            mlflow.log_metric("success_rate", success_rate, step=self.num_timesteps)
 
-        success_rate = float(np.mean(episode_successes))
-        self.logger.record("eval/success_rate", success_rate)
-
-        if self.verbose:
-            print(
-                f"[Eval] success_rate={success_rate:.3f} over {self.n_eval_episodes} eps"
-            )
-
-        # Optional early stop
-        if (
-            self.success_threshold is not None
-            and success_rate >= self.success_threshold
-        ):
             if self.verbose:
                 print(
-                    f"Stopping: success_rate {success_rate:.3f} ≥ {self.success_threshold}"
+                    f"[Eval] success_rate={success_rate:.3f} over {self.n_eval_episodes} eps"
                 )
-            return False
+
+            # Optional early stop
+            if (
+                self.success_threshold is not None
+                and success_rate >= self.success_threshold
+            ):
+                if self.verbose:
+                    print(
+                        f"Stopping: success_rate {success_rate:.3f} ≥ {self.success_threshold}"
+                    )
+                return False
         return True

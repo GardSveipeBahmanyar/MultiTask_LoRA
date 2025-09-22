@@ -78,6 +78,7 @@ class TrainingInfo(BaseModel):
 
     @model_validator(mode="after")
     def _set_freqs(self):
+        self.metrics_logging_freq = self.metrics_logging_freq // self.n_threads
         if not self.eval_calback_freq:
             self.eval_calback_freq = self.metrics_logging_freq * 5
         if not self.stopp_calback_freq:
@@ -154,7 +155,7 @@ def train(info: TrainingInfo):
 
     policy_kwargs = dict(
         activation_fn=th.nn.ReLU,
-        net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
+        net_arch=dict(pi=[512, 512, 512], vf=[512, 512, 512]),
     )
     if info.run_id:
         model, old_mt1_name = load_model(run_id=info.run_id, use_best=False, env=venv)
