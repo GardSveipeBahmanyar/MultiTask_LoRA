@@ -28,13 +28,13 @@ env = gym.make(
     "Meta-World/MT1",
     env_name=mt1_name,
     seed=seed,
-    render_mode="human", #grafikk for å observere
+    render_mode="human",
 )  # single environment
 
 obs, info = env.reset()  # reset the environment
 
 while True:
-    for _ in range(150):
+    for _ in range(300):
         a, _ = model.predict(obs)
         obs, reward, terminated, truncated, info = env.step(a)
         env.render()
