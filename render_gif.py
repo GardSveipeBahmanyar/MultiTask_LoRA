@@ -1,9 +1,17 @@
+import sys
 import numpy as np
 from stable_baselines3 import PPO
 import gymnasium as gym
 import imageio.v2 as iio
 
 from stable_baselines3.common.callbacks import BaseCallback
+import os
+
+if sys.platform.startswith("linux"):
+    # Headless Linux servers often need osmesa or egl
+    os.environ.setdefault("MUJOCO_GL", "osmesa")
+else:
+    os.environ.pop("MUJOCO_GL", None)
 
 
 def render_gif(mt1_name: str, model: PPO, path: str):
@@ -46,7 +54,12 @@ class RenderGifCallback(BaseCallback):
     """
 
     def __init__(
-        self, mt1_name: str, save_path: str, n_steps: int = 10000, verbose: int = 0
+        self,
+        mt1_name: str,
+        save_path: str,
+        n_steps: int = 10000,
+        verbose: int = 0,
+        enabled: bool = True,
     ):
         """
         Parameters
