@@ -77,6 +77,7 @@ class RenderGifCallback(BaseCallback):
         self.mt1_name = mt1_name
         self.save_path = save_path
         self.n_steps = n_steps
+        self.enabled = enabled
 
     def _on_step(self) -> bool:
         """
@@ -87,6 +88,6 @@ class RenderGifCallback(BaseCallback):
         bool
             Always returns True to continue training.
         """
-        if self.num_timesteps % self.n_steps == 0:
+        if self.num_timesteps % self.n_steps == 0 and self.enabled:
             render_gif(self.mt1_name, self.model, self.save_path)  # type: ignore
         return True
