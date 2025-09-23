@@ -1,6 +1,6 @@
 import gymnasium as gym
 import metaworld  # noqa: F401
-from stable_baselines3 import PPO
+from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
 from stable_baselines3.common.policies import ActorCriticPolicy
@@ -62,9 +62,10 @@ if __name__ == "__main__":
     progress_callback = ProgressBarCallback()
     callback = CallbackList([eval_callback, progress_callback])
 
-    model = PPO(
-        # "MlpPolicy",
-        ActorCriticPolicy,
+    #model = PPO(
+    model = SAC(
+        "MlpPolicy",
+        #ActorCriticPolicy,
         venv,
         verbose=1,
         device="cpu",
