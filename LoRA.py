@@ -1,3 +1,4 @@
+# TODO: implement lora as a actor critic policy and run uv run train.py --timesteps 1e4 to test
 from __future__ import annotations
 
 import math
@@ -66,13 +67,17 @@ class LoRAActorCriticPolicy(ActorCriticPolicy):
     ) -> None:
         pretrained_model = kwargs.pop("pretrained_model", None)
         if not isinstance(pretrained_model, PPO):
-            raise ValueError("`pretrained_model` (a PPO instance) is required for LoRA fine-tuning.")
+            raise ValueError(
+                "`pretrained_model` (a PPO instance) is required for LoRA fine-tuning."
+            )
 
         lora_rank = int(kwargs.pop("lora_rank", 4))
         lora_alpha = float(kwargs.pop("lora_alpha", lora_rank))
         lora_dropout = float(kwargs.pop("lora_dropout", 0.0))
 
-        for key, value in (getattr(pretrained_model, "policy_kwargs", None) or {}).items():
+        for key, value in (
+            getattr(pretrained_model, "policy_kwargs", None) or {}
+        ).items():
             kwargs.setdefault(key, value)
 
         self._lr_schedule = lr_schedule
