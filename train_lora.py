@@ -19,71 +19,15 @@ from LoRA import LoRAActorCriticPolicy
 from mlflow_setup import MLflowCallback, load_model, log_model
 from render_gif import RenderGifCallback
 from success_calback import EvalSuccessRateCallback
-from pydantic import BaseModel, model_validator
-from typing import Optional
 import warnings
+
+from train import TrainingInfo
 
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 
 warnings.filterwarnings("ignore", message=".*Box observation space.*")
 warnings.filterwarnings("ignore", message=".*not within the observation space.*")
-
-
-class TrainingInfo(BaseModel):
-    """
-    Configuration container for a PPO training run.
-
-    Attributes
-    ----------
-    model_folder : str
-        Folder where run artifacts and models are written.
-    mt1_name : str
-        Meta-World MT1 task name.
-    timesteps : int
-        Total number of environment steps to train.
-    nthreads : int
-        Number of parallel environments/subprocesses.
-    n_steps : int
-        PPO rollout length; divided by `nthreads` when creating the model.
-    seed : int
-        Random seed for reproducibility.
-    run_name : str
-        Human-readable run name. If empty, it is auto-filled by `_set_run_name`.
-    run_id : Optional[str]
-        Existing MLflow run id to resume from; if provided, the corresponding model
-        is loaded and continued.
-    """
-
-    model_folder: str = "models/"
-    mt1_name: str
-    timesteps: int
-    n_threads: int
-    n_steps: int
-    metrics_logging_freq: int
-    eval_calback_freq: int
-    stopp_calback_freq: int
-    render_end_only: bool
-    seed: int
-    run_name: str
-    run_id: Optional[str] = None
-
-    # Populate Optional fields if not initialized
-    @model_validator(mode="after")
-    def _set_run_name(self):
-        if not self.run_name:
-            self.run_name = (
-                f"{self.mt1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-            )
-        return self
-
-    # @model_validator(mode="after")
-    # def _set_freqs(self):
-    #     if not self.eval_calback_freq:
-    #         self.eval_calback_freq = self.metrics_logging_freq * 5
-    #     if not self.stopp_calback_freq:
-    #         self.stopp_calback_freq = self.eval_calback_freq * 4
-    #     return self
 
 
 def train(info: TrainingInfo):
