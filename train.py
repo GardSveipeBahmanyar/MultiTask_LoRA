@@ -164,20 +164,20 @@ def train(info: TrainingInfo) -> None:
     callback = CallbackList(
         [
             ProgressBarCallback(),
-            RenderGifCallback(
-                mt1_name=info.mt1_name,
-                save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
-                n_steps=info.stopp_calback_freq,
-                enabled=not info.render_end_only,
-            ),
-            eval_callback,
-            success_callback,
-            MLflowCallback(
-                run_path=run_folder,
-                log_every=info.metrics_logging_freq,
-                eval_env=evalenv,
-                n_eval_episodes=n_eval_episodes,
-            ),
+            # RenderGifCallback(
+            #     mt1_name=info.mt1_name,
+            #     save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
+            #     n_steps=info.stopp_calback_freq,
+            #     enabled=not info.render_end_only,
+            # ),
+            # eval_callback,
+            # success_callback,
+            # MLflowCallback(
+            #     run_path=run_folder,
+            #     log_every=info.metrics_logging_freq,
+            #     eval_env=evalenv,
+            #     n_eval_episodes=n_eval_episodes,
+            # ),
         ]
     )
 
@@ -239,7 +239,9 @@ def train(info: TrainingInfo) -> None:
         if info.use_lora:
             raise ValueError("LoRA fine-tuning is currently supported only for PPO.")
         if info.run_id:
-            raise ValueError("Loading pretrained checkpoints is only supported with PPO.")
+            raise ValueError(
+                "Loading pretrained checkpoints is only supported with PPO."
+            )
         sac_policy_kwargs = dict(
             activation_fn=th.nn.ReLU,
             net_arch=dict(pi=[400, 400, 400], qf=[400, 400, 400]),
