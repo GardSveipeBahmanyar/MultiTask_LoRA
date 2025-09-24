@@ -10,7 +10,7 @@ import mlflow
 import torch as th
 import torch
 from pydantic import BaseModel, model_validator
-from stable_baselines3 import PPO, SAC
+from stable_baselines3 import PPO
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import (
     CallbackList,
@@ -18,7 +18,7 @@ from stable_baselines3.common.callbacks import (
     ProgressBarCallback,
 )
 from stable_baselines3.common.env_util import make_vec_env
-from stable_baselines3.common.vec_env import SubprocVecEnv
+from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
 from LoRA import LoRAActorCriticPolicy
 from mlflow_setup import MLflowCallback, load_model, log_model
@@ -38,8 +38,6 @@ class TrainingInfo(BaseModel):
 
     Attributes
     ----------
-    algorithm : str
-        Reinforcement learning algorithm to use ("ppo" or "sac").
     model_folder : str
         Folder where run artifacts and models are written.
     mt1_name : str
@@ -49,8 +47,7 @@ class TrainingInfo(BaseModel):
     n_threads : int
         Number of parallel environments/subprocesses.
     n_steps : int
-        PPO rollout length; divided by `n_threads` when creating the model; ignored when
-        using SAC.
+        PPO rollout length; divided by `n_threads` when creating the model.
     metrics_logging_freq : int
         Frequency (per environment call) for MLflow metric logging.
     eval_calback_freq : int
@@ -75,7 +72,6 @@ class TrainingInfo(BaseModel):
         Dropout probability applied inside the LoRA adapters.
     """
 
-    algorithm: str = "ppo"
     model_folder: str = "models/"
     mt1_name: str
     timesteps: int
@@ -103,9 +99,6 @@ class TrainingInfo(BaseModel):
 
     @model_validator(mode="after")
     def _normalise_frequencies(self):
-        self.algorithm = self.algorithm.lower()
-        if self.algorithm not in {"ppo", "sac"}:
-            raise ValueError("algorithm must be either 'ppo' or 'sac'")
         if self.n_threads <= 0:
             raise ValueError("n_threads must be positive")
         self.metrics_logging_freq = max(1, self.metrics_logging_freq // self.n_threads)
@@ -126,20 +119,28 @@ def train(info: TrainingInfo) -> None:
 
     This constructs vectorized training and single evaluation environments, wires up
     callbacks for progress, periodic GIF rendering, success-rate evaluation, and
-    MLflow logging, and then trains either a PPO or SAC agent. On normal completion
-    or keyboard interrupt, the model and artifacts are saved under
+    MLflow logging, and then trains a PPO agent. On normal completion or keyboard
+    interrupt, the model and artifacts are saved under
     `info.model_folder/info.run_name`.
     """
 
     run_folder = os.path.join(info.model_folder, info.run_name)
 
     def make_single():
-        return gym.make("Meta-World/MT1", env_name=info.mt1_name)
+        env = gym.make("Meta-World/MT1", env_name=info.mt1_name)
+        return env
+
+    if info.n_threads == 1:
+        vec_cls = DummyVecEnv
+        n_envs = 1
+    else:
+        vec_cls = SubprocVecEnv
+        n_envs = info.n_threads
 
     venv = make_vec_env(
         make_single,
-        n_envs=info.n_threads,
-        vec_env_cls=SubprocVecEnv,
+        n_envs=n_envs,
+        vec_env_cls=vec_cls,
     )
 
     evalenv = make_single()
@@ -163,103 +164,80 @@ def train(info: TrainingInfo) -> None:
     )
     callback = CallbackList(
         [
-            ProgressBarCallback(),
-            # RenderGifCallback(
-            #     mt1_name=info.mt1_name,
-            #     save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
-            #     n_steps=info.stopp_calback_freq,
-            #     enabled=not info.render_end_only,
-            # ),
-            # eval_callback,
-            # success_callback,
-            # MLflowCallback(
-            #     run_path=run_folder,
-            #     log_every=info.metrics_logging_freq,
-            #     eval_env=evalenv,
-            #     n_eval_episodes=n_eval_episodes,
-            # ),
+            RenderGifCallback(
+                mt1_name=info.mt1_name,
+                save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
+                n_steps=info.stopp_calback_freq,
+                enabled=not info.render_end_only,
+            ),
+            eval_callback,
+            success_callback,
+            MLflowCallback(
+                run_path=run_folder,
+                log_every=info.metrics_logging_freq,
+                eval_env=evalenv,
+                n_eval_episodes=n_eval_episodes,
+            ),
         ]
     )
 
+    rollout_steps = max(1, info.n_steps // n_envs)
     model: BaseAlgorithm
-    if info.algorithm == "ppo":
-        policy_kwargs = dict(
-            activation_fn=th.nn.ReLU,
-            net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
-        )
 
-        if info.use_lora:
-            if not info.run_id:
-                raise ValueError("LoRA fine-tuning requires an existing run_id.")
-            pretrained_model, old_mt1_name = load_model(
-                run_id=info.run_id,
-                use_best=False,
-                env=venv,
-            )
-            print(
-                "Further training a model trained for the task "
-                f"{old_mt1_name} for the new task {info.mt1_name} using LoRA adapters"
-            )
-            lora_kwargs = dict(
-                pretrained_model=pretrained_model,
-                lora_rank=info.lora_rank,
-            )
-            if info.lora_alpha is not None:
-                lora_kwargs["lora_alpha"] = info.lora_alpha
-            if info.lora_dropout:
-                lora_kwargs["lora_dropout"] = info.lora_dropout
-            model = PPO(
-                LoRAActorCriticPolicy,
-                venv,
-                policy_kwargs=lora_kwargs,
-                device="cpu",
-                verbose=1,
-                n_steps=info.n_steps // info.n_threads,
-            )
-        else:
-            if info.run_id:
-                model, old_mt1_name = load_model(
-                    run_id=info.run_id, use_best=False, env=venv
-                )
-                model.n_steps = info.n_steps // info.n_threads
-                print(
-                    "Further training a model trained for the task "
-                    f"{old_mt1_name} for the new task {info.mt1_name}"
-                )
-            else:
-                model = PPO(
-                    "MLPolicy",
-                    venv,
-                    policy_kwargs=policy_kwargs,
-                    device="cpu",
-                    verbose=1,
-                    n_steps=info.n_steps // info.n_threads,
-                )
-    elif info.algorithm == "sac":
-        if info.use_lora:
-            raise ValueError("LoRA fine-tuning is currently supported only for PPO.")
-        if info.run_id:
-            raise ValueError(
-                "Loading pretrained checkpoints is only supported with PPO."
-            )
-        sac_policy_kwargs = dict(
-            activation_fn=th.nn.ReLU,
-            net_arch=dict(pi=[400, 400, 400], qf=[400, 400, 400]),
+    if info.use_lora:
+        if not info.run_id:
+            raise ValueError("LoRA fine-tuning requires an existing run_id.")
+        pretrained_model, old_mt1_name = load_model(
+            run_id=info.run_id,
+            use_best=False,
+            env=venv,
         )
-        model = SAC(
-            "MlpPolicy",
+        print(
+            "Further training a model trained for the task "
+            f"{old_mt1_name} for the new task {info.mt1_name} using LoRA adapters"
+        )
+        lora_kwargs = dict(
+            pretrained_model=pretrained_model,
+            lora_rank=info.lora_rank,
+        )
+        if info.lora_alpha is not None:
+            lora_kwargs["lora_alpha"] = info.lora_alpha
+        if info.lora_dropout:
+            lora_kwargs["lora_dropout"] = info.lora_dropout
+        model = PPO(
+            LoRAActorCriticPolicy,
             venv,
-            policy_kwargs=sac_policy_kwargs,
+            policy_kwargs=lora_kwargs,
             device="cpu",
             verbose=1,
-            buffer_size=int(1e6),
-            batch_size=1280,
-            learning_starts=4000,
-            ent_coef="auto_1.0",
-            target_entropy="auto",
+            n_steps=rollout_steps,
+            batch_size=128,
         )
     else:
-        raise AssertionError(f"Unsupported algorithm: {info.algorithm}")
+        if info.run_id:
+            model, old_mt1_name = load_model(
+                run_id=info.run_id, use_best=False, env=venv
+            )
+            model.n_steps = rollout_steps
+            print(
+                "Further training a model trained for the task "
+                f"{old_mt1_name} for the new task {info.mt1_name}"
+            )
+        else:
+            policy_kwargs = dict(
+                activation_fn=th.nn.ReLU,
+                net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
+            )
+            model = PPO(
+                "MlpPolicy",
+                venv,
+                policy_kwargs=policy_kwargs,
+                device="cpu",
+                verbose=1,
+                n_steps=rollout_steps,
+                batch_size=128,
+                use_sde=True,
+            )
 
     with mlflow.start_run(run_name=info.mt1_name):
         path = ""
@@ -268,6 +246,7 @@ def train(info: TrainingInfo) -> None:
                 total_timesteps=info.timesteps,
                 log_interval=1,
                 callback=callback,
+                progress_bar=True,
             )
         except KeyboardInterrupt:
             ts = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -285,13 +264,7 @@ def train(info: TrainingInfo) -> None:
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Train RL agents on Meta-World MT1 tasks using PPO or SAC."
-    )
-    parser.add_argument(
-        "--algorithm",
-        choices=["ppo", "sac"],
-        default="ppo",
-        help="Reinforcement learning algorithm to use",
+        description="Train PPO agents on Meta-World MT1 tasks."
     )
     parser.add_argument(
         "--mt1-name", "--mt1_name", dest="mt1_name", type=str, default="pick-place-v3"
@@ -339,10 +312,15 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
 
-    torch.set_num_threads(args.n_threads)
+    torch_threads = max(1, min(args.n_threads, 8))
+    torch.set_num_threads(torch_threads)
+    if hasattr(torch, "set_num_interop_threads"):
+        try:
+            torch.set_num_interop_threads(1)
+        except RuntimeError:
+            pass
 
     info = TrainingInfo(
-        algorithm=args.algorithm,
         model_folder="models/",
         mt1_name=args.mt1_name,
         timesteps=int(args.timesteps),
