@@ -62,14 +62,25 @@ class SuccessEntropyCallback(BaseCallback):
     def _evaluate_success_rate(self) -> float:
         total = 0.0
         for _ in range(self.n_eval_episodes):
-            obs, _ = self.eval_env.reset()
+            reset_out = self.eval_env.reset()
+            obs = reset_out[0] if isinstance(reset_out, tuple) else reset_out
             success = 0.0
-            done = truncated = False
-            while not (done or truncated):
+            done = False
+            while not done:
                 action, _ = self.model.predict(obs, deterministic=self.deterministic)
-                obs, _, done, truncated, info = self.eval_env.step(action)
+                step_out = self.eval_env.step(action)
+                if len(step_out) != 4:
+                    raise RuntimeError("Unexpected step output from evaluation environment")
+                obs, _, dones, infos = step_out
+                info = infos[0] if isinstance(infos, (list, tuple)) else infos
                 if "success" in info:
                     success = float(info["success"])
+                if isinstance(dones, (list, tuple)):
+                    done = bool(dones[0])
+                elif hasattr(dones, "__len__"):
+                    done = bool(dones[0])
+                else:
+                    done = bool(dones)
             total += success
         return total / max(1, self.n_eval_episodes)
 

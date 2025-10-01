@@ -21,7 +21,6 @@ class CalbackInfo(BaseModel):
     model_config = ConfigDict(validate_assignment=True)
 
     calback_freq: int = Field(default=5000, ge=1)
-
     mlflow_multiplier: int = Field(default=2)
     success_multiplier: int = Field(default=20)
     success_threshold: float = Field(default=0.8)
@@ -58,12 +57,13 @@ class ModelInfo(BaseModel):
     @model_validator(mode="after")
     def _nullify_ent_coef_for_sde(self) -> ModelInfo:
         if self.use_sde:
-            self.ent_coef = 0.0
+            object.__setattr__(self, "ent_coef", 0.0)
         return self
 
     @model_validator(mode="after")
     def _n_steps_updater(self) -> ModelInfo:
-        self.n_steps = max(256, self.n_steps // self.n_threads)
+        adjusted_steps = max(256, self.n_steps // self.n_threads)
+        object.__setattr__(self, "n_steps", adjusted_steps)
         return self
 
 
@@ -85,11 +85,11 @@ class TrainingInfo(BaseModel):
     def _set_run_name(self) -> TrainingInfo:
         if not self.run_name:
             timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            self.run_name = f"{self.mt1_name}-{timestamp}"
+            object.__setattr__(self, "run_name", f"{self.mt1_name}-{timestamp}")
         return self
 
     @model_validator(mode="after")
     def _set_timesteps(self) -> TrainingInfo:
         if isinstance(self.timesteps, float):
-            self.timesteps = int(self.timesteps)
+            object.__setattr__(self, "timesteps", int(self.timesteps))
         return self
