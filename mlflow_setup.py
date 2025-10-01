@@ -1,11 +1,10 @@
-from typing import List
 from git import Repo
 import numpy as np
 import mlflow
 from mlflow.tracking import MlflowClient
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
-from stable_baselines3.common.vec_env import SubprocVecEnv
+from stable_baselines3.common.vec_env import VecEnv
 from stable_baselines3.common.evaluation import evaluate_policy
 import gymnasium as gym
 
@@ -138,7 +137,7 @@ def first_match(strings: list[str], substring: str) -> str | None:
 
 
 def load_model(
-    run_id: str, use_best: bool, env: gym.Env | SubprocVecEnv | None = None
+    run_id: str, use_best: bool, env: gym.Env | VecEnv | None = None
 ) -> tuple[PPO, str]:
     """
     Download artifacts for an MLflow run and load a PPO checkpoint.
@@ -159,7 +158,7 @@ def load_model(
         The loaded PPO model and the MT1 task name (run name).
     """
     mt1_name = str(mlflow.get_run(run_id).info.run_name)
-    artifact_path = mlflow.artifacts.download_artifacts(
+    artifact_path = mlflow.artifacts.download_artifacts(  # type: ignore
         run_id=run_id, dst_path="models/" + run_id
     )
     artifacts = [x.path for x in MlflowClient().list_artifacts(run_id)]

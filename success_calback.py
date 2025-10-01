@@ -1,93 +1,92 @@
 import mlflow
-import numpy as np
+from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 
 
-class EvalSuccessRateCallback(BaseCallback):
-    """
-    Periodically evaluate the policy and record average success rate.
-
-    For Meta-World tasks that expose `info["success"]` as 0/1, this computes the
-    per-episode success as the last seen success flag and averages over
-    `n_eval_episodes`. Optionally supports early stopping when a threshold is met.
-    """
+class SuccessEntropyCallback(BaseCallback):
+    """Log success rate and drop entropy to zero once success appears."""
 
     def __init__(
         self,
         eval_env,
-        n_eval_episodes=10,
-        eval_freq=5000,
-        success_threshold=None,
-        verbose=1,
-        deterministic=True,
-    ):
-        """
-        Parameters
-        ----------
-        eval_env : gym.Env
-            Environment used strictly for evaluation rollouts.
-        n_eval_episodes : int, default 10
-            Number of episodes per evaluation.
-        eval_freq : int, default 5000
-            Number of training steps between evaluations.
-        success_threshold : float | None, default None
-            If set, stop training early once the average success rate reaches this value.
-        verbose : int, default 0
-            Print evaluation summaries when > 0.
-        deterministic : bool, default True
-            Use deterministic policy actions during evaluation.
-        """
+        n_eval_episodes: int,
+        eval_freq: int,
+        success_threshold: float,
+        verbose: int,
+        deterministic: bool,
+    ) -> None:
         super().__init__(verbose)
         self.eval_env = eval_env
         self.n_eval_episodes = n_eval_episodes
         self.eval_freq = eval_freq
         self.success_threshold = success_threshold
         self.deterministic = deterministic
+        self._base_ent_coef: float | None = None
+        self._success_found = False
+
+    def _init_callback(self) -> None:
+        super()._init_callback()
+        ent_coef = getattr(self.model, "ent_coef", None)
+        if ent_coef is None:
+            return
+        if not isinstance(ent_coef, (int, float)):
+            self._base_ent_coef = None
+            return
+        self._base_ent_coef = float(ent_coef)
+        self._success_found = self._base_ent_coef == 0.0
 
     def _on_step(self) -> bool:
-        """
-        Run an evaluation when `eval_freq` steps have elapsed and log the success rate.
+        if self.n_calls % self.eval_freq and self.n_calls != 1:
+            return True
 
-        Returns
-        -------
-        bool
-            False only when `success_threshold` is set and achieved; True otherwise.
-        """
-        if self.n_calls % self.eval_freq == 0:
-            print("Calculating successrate...")
-            episode_successes = []
-            for _ in range(self.n_eval_episodes):
-                obs, _ = self.eval_env.reset()
-                done = False
-                trunc = False
-                last_success = 0.0
-                while not (done or trunc):
-                    action, _ = self.model.predict(
-                        obs, deterministic=self.deterministic
-                    )
-                    obs, _, done, trunc, info = self.eval_env.step(action)
-                    # Meta-World v3 sets info["success"] as 0/1; record the latest
-                    if "success" in info:
-                        last_success = float(info["success"])
-                episode_successes.append(last_success)
+        success_rate = self._evaluate_success_rate()
+        self.logger.record("eval/success_rate", success_rate)
+        mlflow.log_metric("success_rate", success_rate, step=self.num_timesteps)
+        self._maybe_disable_entropy(success_rate)
+        if isinstance(self.model, PPO):
+            mlflow.log_metric("ent_coef", self.model.ent_coef, step=self.num_timesteps)
+        if self.verbose:
+            print(f"[Eval] success_rate={success_rate:.3f}")
 
-            success_rate = float(np.mean(episode_successes))
-            self.logger.record("eval/success_rate", success_rate)
-            mlflow.log_metric("success_rate", success_rate, step=self.num_timesteps)
-
+        if (
+            self.success_threshold is not None
+            and success_rate >= self.success_threshold
+        ):
             if self.verbose:
                 print(
-                    f"[Eval] success_rate={success_rate:.3f} over {self.n_eval_episodes} eps"
+                    f"Stopping early: success_rate {success_rate:.3f} >= {self.success_threshold}"
                 )
-
-            # Optional early stop
-            if (
-                self.success_threshold is not None
-                and success_rate >= self.success_threshold
-            ):
-                if self.verbose:
-                    print(
-                        f"Stopping: success_rate {success_rate:.3f} ≥ {self.success_threshold}"
-                    )
-                return False
+            return False
         return True
+
+    def _evaluate_success_rate(self) -> float:
+        total = 0.0
+        for _ in range(self.n_eval_episodes):
+            obs, _ = self.eval_env.reset()
+            success = 0.0
+            done = truncated = False
+            while not (done or truncated):
+                action, _ = self.model.predict(obs, deterministic=self.deterministic)
+                obs, _, done, truncated, info = self.eval_env.step(action)
+                if "success" in info:
+                    success = float(info["success"])
+            total += success
+        return total / max(1, self.n_eval_episodes)
+
+    def _maybe_disable_entropy(self, success_rate: float) -> None:
+        if (
+            self._base_ent_coef is None
+            or success_rate <= 0.0
+            and not self._success_found
+        ):
+            return
+        self._success_found = self._success_found or success_rate > 0.0
+        current = getattr(self.model, "ent_coef", None)
+        if current is None:
+            return
+        if not isinstance(current, (int, float)):
+            return
+        current_val = float(current)
+        if current_val == 0.0:
+            return
+        self.model.ent_coef = 0.0  # type: ignore
