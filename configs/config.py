@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import yaml
 
-
 _CONFIG_PATH = Path(__file__).with_name("config_defaults.yaml")
 
 with _CONFIG_PATH.open("r", encoding="utf-8") as file:
@@ -100,7 +99,7 @@ class TrainingInfo(BaseModel):
     mt1_name: str = _TRAINING_DEFAULTS["mt1_name"]
     run_name: Optional[str] = _TRAINING_DEFAULTS["run_name"]
     model_folder: str = _TRAINING_DEFAULTS["model_folder"]
-    timesteps: int | float = Field(default=_TRAINING_DEFAULTS["timesteps"], gt=0)
+    timesteps: int | float | str = Field(default=_TRAINING_DEFAULTS["timesteps"], gt=0)
     run_id: Optional[str] = Field(default=_TRAINING_DEFAULTS["run_id"])
     callback: CalbackInfo = Field(default_factory=CalbackInfo)
     model: ModelInfo = Field(default_factory=ModelInfo)
@@ -115,6 +114,18 @@ class TrainingInfo(BaseModel):
 
     @model_validator(mode="after")
     def _set_timesteps(self) -> TrainingInfo:
-        if isinstance(self.timesteps, float):
-            object.__setattr__(self, "timesteps", int(self.timesteps))
+        value = self.timesteps
+        if isinstance(value, str):
+            sanitized = value.strip().replace("_", "")
+            try:
+                value = float(sanitized)
+            except ValueError as exc:
+                msg = f"Invalid timesteps value: '{self.timesteps}'"
+                raise ValueError(msg) from exc
+        if isinstance(value, float):
+            value = int(value)
+        if value <= 0:
+            msg = f"Timesteps must be positive; got {value}"
+            raise ValueError(msg)
+        object.__setattr__(self, "timesteps", value)
         return self

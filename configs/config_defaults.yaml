@@ -3,7 +3,7 @@ callback:
   mlflow_multiplier: 2
   success_multiplier: 20
   success_threshold: 0.8
-  render_end_only: false
+  render_end_only: true
   n_eval_episodes: 5
 
 lora:
@@ -20,16 +20,16 @@ model:
       vf: [400, 400, 400]
   device: cpu
   verbose: 1
-  n_threads: 4
+  n_threads: 8 
   n_steps: 4096
   batch_size: 128
   repeat_steps: 4
-  use_sde: false
-  ent_coef: 0.05
+  use_sde: true
+  ent_coef: 0.0
 
 training:
   mt1_name: pick-place-v3
   run_name: null
   model_folder: models
-  timesteps: 10000
+  timesteps: 5e6
   run_id: null
