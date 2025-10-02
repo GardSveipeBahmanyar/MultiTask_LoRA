@@ -1,18 +1,43 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime
+from importlib import import_module
+from pathlib import Path
 from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-import torch as th
+import yaml
 
 
-def _default_policy_kwargs() -> dict[str, Any]:
-    return {
-        "activation_fn": th.nn.ReLU,
-        "net_arch": dict(pi=[400, 400, 400], vf=[400, 400, 400]),
-    }
+_CONFIG_PATH = Path(__file__).with_name("config_defaults.yaml")
+
+with _CONFIG_PATH.open("r", encoding="utf-8") as file:
+    _DEFAULTS: dict[str, Any] = yaml.safe_load(file)
+
+
+def _resolve_attr(path: str) -> Any:
+    module_path, _, attr_name = path.rpartition(".")
+    if not module_path:
+        msg = f"Invalid import path for attribute resolution: '{path}'"
+        raise ValueError(msg)
+    module = import_module(module_path)
+    return getattr(module, attr_name)
+
+
+def _policy_kwargs_factory() -> dict[str, Any]:
+    policy_kwargs = deepcopy(_DEFAULTS["model"]["policy_kwargs"])
+    activation = policy_kwargs.get("activation_fn")
+    if isinstance(activation, str):
+        policy_kwargs["activation_fn"] = _resolve_attr(activation)
+    return policy_kwargs
+
+
+_CALLBACK_DEFAULTS = _DEFAULTS["callback"]
+_LORA_DEFAULTS = _DEFAULTS.get("lora", {})
+_MODEL_DEFAULTS = _DEFAULTS["model"]
+_TRAINING_DEFAULTS = _DEFAULTS["training"]
 
 
 class CalbackInfo(BaseModel):
@@ -20,12 +45,12 @@ class CalbackInfo(BaseModel):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    calback_freq: int = Field(default=5000, ge=1)
-    mlflow_multiplier: int = Field(default=2)
-    success_multiplier: int = Field(default=20)
-    success_threshold: float = Field(default=0.8)
-    render_end_only: bool = False
-    n_eval_episodes: int = Field(default=5, ge=1)
+    calback_freq: int = Field(default=_CALLBACK_DEFAULTS["calback_freq"], ge=1)
+    mlflow_multiplier: int = Field(default=_CALLBACK_DEFAULTS["mlflow_multiplier"])
+    success_multiplier: int = Field(default=_CALLBACK_DEFAULTS["success_multiplier"])
+    success_threshold: float = Field(default=_CALLBACK_DEFAULTS["success_threshold"])
+    render_end_only: bool = Field(default=_CALLBACK_DEFAULTS["render_end_only"])
+    n_eval_episodes: int = Field(default=_CALLBACK_DEFAULTS["n_eval_episodes"], ge=1)
 
 
 class LoraInfo(BaseModel):
@@ -33,9 +58,9 @@ class LoraInfo(BaseModel):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    lora_rank: int = Field(default=4, ge=1)
-    lora_alpha: Optional[float] = Field(default=None, gt=0)
-    lora_dropout: float = Field(default=0.0, ge=0.0)
+    lora_rank: int = Field(default=_LORA_DEFAULTS["lora_rank"], ge=1)
+    lora_alpha: Optional[float] = Field(default=_LORA_DEFAULTS.get("lora_alpha"), gt=0)
+    lora_dropout: float = Field(default=_LORA_DEFAULTS["lora_dropout"], ge=0.0)
 
 
 class ModelInfo(BaseModel):
@@ -43,16 +68,16 @@ class ModelInfo(BaseModel):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    policy: str | type = "MlpPolicy"
-    policy_kwargs: dict[str, Any] = Field(default_factory=_default_policy_kwargs)
-    device: str = "cpu"
-    verbose: int = Field(default=1, ge=0)
-    n_threads: int = Field(default=4, ge=1)
-    n_steps: int = Field(default=4096, ge=1)
-    batch_size: int = Field(default=128, ge=1)
-    repeat_steps: int = Field(default=4)
-    use_sde: bool = False
-    ent_coef: float = Field(default=0.5)
+    policy: str | type = _MODEL_DEFAULTS["policy"]
+    policy_kwargs: dict[str, Any] = Field(default_factory=_policy_kwargs_factory)
+    device: str = _MODEL_DEFAULTS["device"]
+    verbose: int = Field(default=_MODEL_DEFAULTS["verbose"], ge=0)
+    n_threads: int = Field(default=_MODEL_DEFAULTS["n_threads"], ge=1)
+    n_steps: int = Field(default=_MODEL_DEFAULTS["n_steps"], ge=1)
+    batch_size: int = Field(default=_MODEL_DEFAULTS["batch_size"], ge=1)
+    repeat_steps: int = Field(default=_MODEL_DEFAULTS["repeat_steps"])
+    use_sde: bool = Field(default=_MODEL_DEFAULTS["use_sde"])
+    ent_coef: float = Field(default=_MODEL_DEFAULTS["ent_coef"])
 
     @model_validator(mode="after")
     def _nullify_ent_coef_for_sde(self) -> ModelInfo:
@@ -72,14 +97,14 @@ class TrainingInfo(BaseModel):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    mt1_name: str = "drawer-open-v3"
-    run_name: Optional[str] = None
-    model_folder: str = "models"
-    timesteps: int | float = Field(default=int(1e7), gt=0)
-    run_id: Optional[str] = None
+    mt1_name: str = _TRAINING_DEFAULTS["mt1_name"]
+    run_name: Optional[str] = _TRAINING_DEFAULTS["run_name"]
+    model_folder: str = _TRAINING_DEFAULTS["model_folder"]
+    timesteps: int | float = Field(default=_TRAINING_DEFAULTS["timesteps"], gt=0)
+    run_id: Optional[str] = Field(default=_TRAINING_DEFAULTS["run_id"])
     callback: CalbackInfo = Field(default_factory=CalbackInfo)
     model: ModelInfo = Field(default_factory=ModelInfo)
-    lora: Optional[LoraInfo] = None
+    lora: Optional[LoraInfo] = Field(default=_TRAINING_DEFAULTS.get("lora"))
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:
