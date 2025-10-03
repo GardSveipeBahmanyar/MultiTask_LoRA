@@ -33,4 +33,4 @@ training:
   model_folder: models
   timesteps: 1e7
   run_id: 97f2cbb0561947fabd6d8b08c7e73ce0
-  use_lora: true
+  use_lora: false

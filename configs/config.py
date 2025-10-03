@@ -133,7 +133,6 @@ class TrainingInfo(BaseModel):
 
     @model_validator(mode="after")
     def _disable_lora(self) -> TrainingInfo:
-        if not use_lora:
-            self.lora = None
+        if not self.use_lora:
+            object.__setattr__(self, "lora", None)
         return self
-
