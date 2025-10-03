@@ -1,0 +1,3 @@
+training:
+  mt1_name: shelf-place-v3
+  timesteps: 10000

@@ -3,12 +3,15 @@ import warnings
 from datetime import datetime
 from typing import Any, Optional
 
+import queue as queue_lib
+
 import gymnasium as gym
 import metaworld  # noqa: F401
 import mlflow
 from stable_baselines3 import PPO
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import (
+    BaseCallback,
     CallbackList,
     EvalCallback,
 )
@@ -24,6 +27,39 @@ from mlflow_setup import (
 from render_gif import RenderGifCallback
 from success_calback import SuccessEntropyCallback
 from configs.config import ModelInfo, TrainingInfo
+
+
+class _ProgressCallback(BaseCallback):
+    def __init__(
+        self,
+        queue: Any,
+        run_id: str,
+        total_timesteps: int,
+    ) -> None:
+        super().__init__()
+        self._queue = queue
+        self._run_id = run_id
+        self._total_timesteps = total_timesteps
+        self._last_emitted = 0
+        self._interval = max(1, total_timesteps // 200)
+
+    def _notify(self, kind: str, value: int | None = None) -> None:
+        try:
+            self._queue.put((self._run_id, kind, value), block=False)
+        except queue_lib.Full:  # pragma: no cover - safety net
+            pass
+
+    def _on_training_start(self) -> None:
+        self._notify("start", self._total_timesteps)
+
+    def _on_step(self) -> bool:
+        if self.num_timesteps - self._last_emitted >= self._interval:
+            self._notify("update", self.num_timesteps)
+            self._last_emitted = self.num_timesteps
+        return True
+
+    def _on_training_end(self) -> None:
+        self._notify("update", self.num_timesteps)
 
 
 def _collect_ppo_kwargs(model_info: ModelInfo) -> dict[str, Any]:
@@ -44,8 +80,14 @@ warnings.filterwarnings("ignore", message=".*Box observation space.*")
 warnings.filterwarnings("ignore", message=".*not within the observation space.*")
 
 
-def train(info: Optional[TrainingInfo] = None) -> None:
+def train(
+    info: Optional[TrainingInfo] = None,
+    *,
+    progress_queue: Any | None = None,
+    progress_id: str | None = None,
+) -> None:
     training_info = info or TrainingInfo()
+    total_timesteps = int(training_info.timesteps)
     lora_info = training_info.lora
     callback_info = training_info.callback
     model_info = training_info.model
@@ -84,33 +126,47 @@ def train(info: Optional[TrainingInfo] = None) -> None:
         n_eval_episodes=callback_info.n_eval_episodes,
         deterministic=True,
         render=False,
+        verbose=model_info.verbose,
     )
     success_callback = SuccessEntropyCallback(
         eval_env=evalenv,
         n_eval_episodes=callback_info.n_eval_episodes,
         eval_freq=callback_freq * callback_info.success_multiplier,
         success_threshold=callback_info.success_threshold,
-        verbose=0,
+        verbose=model_info.verbose,
         deterministic=True,
     )
-    callback = CallbackList(
-        [
-            RenderGifCallback(
-                mt1_name=training_info.mt1_name,
-                save_path=os.path.join(run_folder, training_info.mt1_name) + ".gif",
-                n_steps=callback_info.success_multiplier * callback_freq,
-                enabled=not callback_info.render_end_only,
-            ),
-            eval_callback,
-            success_callback,
-            MLflowCallback(
-                run_path=run_folder,
-                log_every=max(1, callback_freq * callback_info.mlflow_multiplier),
-                eval_env=evalenv,
-                n_eval_episodes=callback_info.n_eval_episodes,
-            ),
-        ]
+    callbacks = [
+        RenderGifCallback(
+            mt1_name=training_info.mt1_name,
+            save_path=os.path.join(run_folder, training_info.mt1_name) + ".gif",
+            n_steps=callback_info.success_multiplier * callback_freq,
+            enabled=not callback_info.render_end_only,
+            verbose=model_info.verbose,
+        ),
+        eval_callback,
+        success_callback,
+        MLflowCallback(
+            run_path=run_folder,
+            log_every=max(1, callback_freq * callback_info.mlflow_multiplier),
+            eval_env=evalenv,
+            n_eval_episodes=callback_info.n_eval_episodes,
+        ),
+    ]
+
+    progress_identifier = (
+        progress_id or training_info.run_name or training_info.mt1_name
     )
+    if progress_queue is not None and progress_identifier is not None:
+        callbacks.append(
+            _ProgressCallback(
+                progress_queue,
+                progress_identifier,
+                total_timesteps=total_timesteps,
+            )
+        )
+
+    callback = CallbackList(callbacks)
 
     model: BaseAlgorithm
 
@@ -182,7 +238,6 @@ def train(info: Optional[TrainingInfo] = None) -> None:
         info_dict = dump_info(training_info, run_folder)
         log_params(info_dict)
         path = ""
-        total_timesteps = int(training_info.timesteps)  # type: ignore[arg-type]
         min_chunk_size = model.n_steps * venv.num_envs
         if total_timesteps < min_chunk_size:
             raise ValueError(
@@ -194,7 +249,7 @@ def train(info: Optional[TrainingInfo] = None) -> None:
                 total_timesteps=total_timesteps,
                 log_interval=1,
                 callback=callback,
-                progress_bar=True,
+                progress_bar=progress_queue is None,
             )
         except KeyboardInterrupt:
             ts = datetime.now().strftime("%Y%m%d-%H%M%S")

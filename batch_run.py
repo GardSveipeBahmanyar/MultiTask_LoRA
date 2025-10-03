@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import argparse
+import heapq
+import multiprocessing as mp
+import sys
+from collections import deque
+from pathlib import Path
+from queue import Empty
+from typing import Iterable
+
+import yaml
+from tqdm import tqdm
+
+from configs.config import TrainingInfo
+from train import train
+
+
+BATCH_DIR = Path(__file__).resolve().parent / "configs" / "batch"
+
+
+def _iter_config_paths(directory: Path) -> Iterable[Path]:
+    yaml_patterns = ("*.yaml", "*.yml")
+    for pattern in yaml_patterns:
+        for path in sorted(directory.glob(pattern)):
+            if path.is_file():
+                yield path
+
+
+def _load_training_info(config_path: Path) -> TrainingInfo:
+    raw_data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(raw_data, dict):
+        msg = f"Config '{config_path}' must define a mapping at the top level."
+        raise ValueError(msg)
+    training_block = raw_data.get("training")
+    if isinstance(training_block, dict):
+        data = {k: v for k, v in raw_data.items() if k != "training"}
+        data.update(training_block)
+    else:
+        data = raw_data
+    return TrainingInfo(**data)
+
+
+def _worker_entry(config_path_str: str, queue: mp.Queue) -> None:
+    config_path = Path(config_path_str)
+    config_name = config_path.name
+    try:
+        training_info = _load_training_info(config_path)
+    except Exception as exc:  # pragma: no cover - defensive logging
+        queue.put((config_name, "error", str(exc)))
+        return
+
+    queue.put((config_name, "start", int(training_info.timesteps)))
+
+    try:
+        train(
+            training_info,
+            progress_queue=queue,
+            progress_id=config_name,
+        )
+    except Exception as exc:  # pragma: no cover - defensive logging
+        queue.put((config_name, "error", str(exc)))
+    else:
+        queue.put((config_name, "done", None))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Launch training runs in parallel for configs in configs/batch."
+    )
+    parser.add_argument(
+        "--max-parallel",
+        type=int,
+        default=None,
+        help="Maximum number of parallel runs (defaults to number of configs).",
+    )
+    args = parser.parse_args()
+
+    if not BATCH_DIR.exists():
+        msg = f"Batch config directory not found: {BATCH_DIR}"
+        raise FileNotFoundError(msg)
+
+    config_paths = list(_iter_config_paths(BATCH_DIR))
+    if not config_paths:
+        print("No YAML configs found in configs/batch; nothing to do.")
+        return
+
+    valid_items: list[tuple[Path, TrainingInfo]] = []
+    for config_path in config_paths:
+        try:
+            info = _load_training_info(config_path)
+        except Exception as exc:
+            print(f"Failed to load config '{config_path}': {exc}", file=sys.stderr)
+        else:
+            valid_items.append((config_path, info))
+
+    if not valid_items:
+        return
+
+    max_workers = args.max_parallel or len(valid_items)
+    if max_workers <= 0:
+        print("--max-parallel must be positive if provided.", file=sys.stderr)
+        return
+
+    total_runs = len(valid_items)
+    print(f"Starting {total_runs} training runs with up to {max_workers} in parallel...")
+
+    ctx = mp.get_context("spawn")
+    event_queue: mp.Queue[tuple[str, str, int | None]] = ctx.Queue()
+
+    pending = deque(valid_items)
+    active: dict[str, tuple[mp.Process, int]] = {}
+    bars: dict[str, tqdm] = {}
+
+    slots = list(range(min(max_workers, total_runs))) or [0]
+    heapq.heapify(slots)
+
+    try:
+        while pending or active:
+            while pending and slots and len(active) < max_workers:
+                position = heapq.heappop(slots)
+                config_path, info = pending.popleft()
+                bar = tqdm(
+                    total=int(info.timesteps),
+                    position=position,
+                    leave=True,
+                    desc=config_path.stem,
+                    dynamic_ncols=True,
+                )
+                bars[config_path.name] = bar
+
+                process = ctx.Process(
+                    target=_worker_entry,
+                    args=(str(config_path), event_queue),
+                    daemon=True,
+                )
+                process.start()
+                active[config_path.name] = (process, position)
+
+            try:
+                config_name, event, payload = event_queue.get(timeout=0.1)
+            except Empty:
+                pass
+            else:
+                bar = bars.get(config_name)
+                if event == "start" and bar is not None and payload is not None:
+                    bar.total = int(payload)
+                elif event == "update" and bar is not None and payload is not None:
+                    current = int(payload)
+                    bar.update(max(0, current - bar.n))
+                elif event in {"done", "error"}:
+                    proc, pos = active.pop(config_name, (None, None))
+                    if proc is not None:
+                        proc.join()
+                    if event == "error":
+                        message = payload or "unknown error"
+                        if bar is not None:
+                            bar.write(
+                                f"Run failed for config '{config_name}': {message}"
+                            )
+                    if bar is not None:
+                        if event == "done" and bar.n < bar.total:
+                            bar.update(bar.total - bar.n)
+                        bar.close()
+                    bars.pop(config_name, None)
+                    if pos is not None:
+                        heapq.heappush(slots, pos)
+
+            finished = [
+                name for name, (proc, _) in active.items() if not proc.is_alive()
+            ]
+            for name in finished:
+                proc, pos = active.pop(name)
+                proc.join()
+                bar = bars.pop(name, None)
+                if bar is not None:
+                    bar.close()
+                heapq.heappush(slots, pos)
+    except KeyboardInterrupt:
+        print("Interrupted! Terminating active runs...", file=sys.stderr)
+        for proc, _ in active.values():
+            proc.terminate()
+    finally:
+        for proc, _ in active.values():
+            proc.join()
+        for bar in bars.values():
+            bar.close()
+
+
+if __name__ == "__main__":
+    main()

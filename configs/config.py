@@ -104,6 +104,7 @@ class TrainingInfo(BaseModel):
     callback: CalbackInfo = Field(default_factory=CalbackInfo)
     model: ModelInfo = Field(default_factory=ModelInfo)
     lora: Optional[LoraInfo] = Field(default=_TRAINING_DEFAULTS.get("lora"))
+    use_lora: bool = Field(default=_TRAINING_DEFAULTS.get("use_lora"))
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:
