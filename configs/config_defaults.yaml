@@ -1,0 +1,36 @@
+callback:
+  calback_freq: 5000
+  mlflow_multiplier: 2
+  success_multiplier: 20
+  success_threshold: 0.8
+  render_end_only: true
+  n_eval_episodes: 5
+
+lora:
+  lora_rank: 4
+  lora_alpha: null
+  lora_dropout: 0.0
+
+model:
+  policy: MlpPolicy
+  policy_kwargs:
+    activation_fn: torch.nn.ReLU
+    net_arch:
+      pi: [400, 400, 400]
+      vf: [400, 400, 400]
+  device: cpu
+  verbose: 0
+  n_threads: 4 
+  n_steps: 4096
+  batch_size: 128
+  repeat_steps: 1
+  use_sde: false
+  ent_coef: 0.0
+
+training:
+  mt1_name: pick-place-v3
+  run_name: null
+  model_folder: models
+  timesteps: 1e7
+  run_id: null
+  use_lora: false

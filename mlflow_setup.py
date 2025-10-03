@@ -1,15 +1,87 @@
-from typing import List
 from git import Repo
+import hashlib
+import json
+from typing import Any, Iterable, Mapping, Tuple
 import numpy as np
 import mlflow
+from pathlib import Path
 from mlflow.tracking import MlflowClient
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
-from stable_baselines3.common.vec_env import SubprocVecEnv
+from stable_baselines3.common.vec_env import VecEnv
 from stable_baselines3.common.evaluation import evaluate_policy
 import gymnasium as gym
+import yaml
 
 from render_gif import render_gif
+
+
+def _stringify(value: Any) -> Any:
+    if isinstance(value, type):
+        module = value.__module__
+        if module.startswith("torch.nn.modules."):
+            module = "torch.nn"
+        return f"{module}.{value.__qualname__}"
+    return value
+
+
+def _flatten_for_mlflow(prefix: str, value: Any) -> Iterable[Tuple[str, Any]]:
+    if isinstance(value, dict):
+        for key, val in value.items():
+            new_key = f"{prefix}.{key}" if prefix else key
+            yield from _flatten_for_mlflow(new_key, val)
+    elif isinstance(value, (list, tuple)):
+        serialized = json.dumps(
+            [
+                _stringify(item) if not isinstance(item, (dict, list, tuple)) else item
+                for item in value
+            ],
+            default=_stringify,
+        )
+        yield prefix, serialized
+    else:
+        yield prefix, _stringify(value)
+
+
+def log_params(info: Mapping[str, Any]) -> None:
+    """Flatten `info` and log it to MLflow as parameters."""
+    params = {key: value for key, value in _flatten_for_mlflow("", info)}
+    if params:
+        mlflow.log_params(params)
+
+
+def _stringify_nested(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _stringify_nested(val) for key, val in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_stringify_nested(item) for item in value]
+    return _stringify(value)
+
+
+def dump_info(info: Any, run_folder: str) -> dict[str, Any]:
+    if hasattr(info, "model_dump"):
+        info_dict = info.model_dump(mode="python")
+    elif isinstance(info, dict):
+        info_dict = dict(info)
+    else:
+        raise TypeError("dump_info expects a model with model_dump() or a mapping.")
+    yaml_path = Path(run_folder) / "training_info.yaml"
+    training_section = {
+        key: value
+        for key, value in info_dict.items()
+        if key not in {"callback", "model", "lora"}
+    }
+    yaml_data = {
+        "callback": info_dict.get("callback"),
+        "lora": info_dict.get("lora"),
+        "model": info_dict.get("model"),
+        "training": training_section,
+    }
+    yaml_path.write_text(
+        yaml.safe_dump(_stringify_nested(yaml_data), sort_keys=False),
+        encoding="utf-8",
+    )
+    return info_dict
 
 
 class MLflowCallback(BaseCallback):
@@ -68,9 +140,6 @@ class MLflowCallback(BaseCallback):
                 )
                 mlflow.log_metric(
                     "reward", float(np.mean(rewards)), step=self.num_timesteps
-                )
-                mlflow.log_metric(
-                    "reward_std", float(np.std(rewards)), step=self.num_timesteps
                 )
 
             if self.run_path:
@@ -138,7 +207,7 @@ def first_match(strings: list[str], substring: str) -> str | None:
 
 
 def load_model(
-    run_id: str, use_best: bool, env: gym.Env | SubprocVecEnv | None = None
+    run_id: str, use_best: bool, env: gym.Env | VecEnv | None = None
 ) -> tuple[PPO, str]:
     """
     Download artifacts for an MLflow run and load a PPO checkpoint.
@@ -159,10 +228,61 @@ def load_model(
         The loaded PPO model and the MT1 task name (run name).
     """
     mt1_name = str(mlflow.get_run(run_id).info.run_name)
-    artifact_path = mlflow.artifacts.download_artifacts(
-        run_id=run_id, dst_path="models/" + run_id
-    )
-    artifacts = [x.path for x in MlflowClient().list_artifacts(run_id)]
+    client = MlflowClient()
+    artifact_dir = Path("models") / run_id
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = artifact_dir / ".artifact_manifest.json"
+    try:
+        manifest: dict[str, dict[str, int | str]] = json.loads(
+            manifest_path.read_text()
+        )
+    except FileNotFoundError:
+        manifest = {}
+    except json.JSONDecodeError:
+        manifest = {}
+
+    def iter_artifacts(path: str = ""):
+        for info in client.list_artifacts(run_id, path):
+            if info.is_dir:
+                yield from iter_artifacts(info.path)
+            else:
+                yield info
+
+    def hash_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    updated_manifest: dict[str, dict[str, int | str]] = {}
+    for info in iter_artifacts():
+        relative_path = info.path
+        local_file = artifact_dir / relative_path
+        recorded = manifest.get(relative_path)
+        unchanged = (
+            recorded is not None
+            and local_file.exists()
+            and recorded.get("size") == info.file_size
+        )
+        if not unchanged:
+            mlflow.artifacts.download_artifacts(  # type: ignore
+                run_id=run_id,
+                artifact_path=relative_path,
+                dst_path=str(artifact_dir),
+            )
+        if local_file.exists():
+            if unchanged and recorded and isinstance(recorded.get("hash"), str):
+                file_hash = str(recorded["hash"])
+            else:
+                file_hash = hash_file(local_file)
+        else:
+            file_hash = ""
+        updated_manifest[relative_path] = {"size": info.file_size, "hash": file_hash}
+
+    manifest_path.write_text(json.dumps(updated_manifest))
+    artifact_path = artifact_dir.as_posix() + "/"
+    artifacts = [x.path for x in client.list_artifacts(run_id)]
     assert isinstance(artifacts, list)
     assert len(artifacts) and isinstance(artifacts[0], str)
     if use_best:
