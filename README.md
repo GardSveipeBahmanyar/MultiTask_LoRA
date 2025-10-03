@@ -15,11 +15,23 @@ uv run test.py #shows the trained model in metaworld
 To train a model run the following:
 
 ```{bash}
-uv run train.py --mt1_name <task_name_v3> --trainingsteps <num_trainingsteps>
+uv run main.py --mt1-name <task_name_v3> --trainingsteps <num-trainingsteps>
 ```
 a list of possible task names can be found here: https://github.com/Farama-Foundation/Metaworld/blob/master/metaworld/env_dict.py
 
 trainingsteps can be suplied as a float (ex: 1e7)
+
+## Config file
+
+In [config_defaults.yaml](configs/config_defaults.yaml) all relevant variables for training can be edited. Supplying startup flags like --mt1-name or --trainingsteps wil overwrite the defaults.
+
+## Batch training
+
+Running the following:
+```{bash}
+uv run batch_run.py
+```
+wil start runs in parallell based on yaml files in the [batch](configs/batch/) directory. The yaml files only need to supply variables to be overwritten (fex. mt1-name)
 
 ## Mlflow
 
