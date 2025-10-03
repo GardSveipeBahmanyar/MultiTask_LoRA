@@ -34,7 +34,7 @@ def _policy_kwargs_factory() -> dict[str, Any]:
 
 
 _CALLBACK_DEFAULTS = _DEFAULTS["callback"]
-_LORA_DEFAULTS = _DEFAULTS.get("lora", {})
+_LORA_DEFAULTS = _DEFAULTS["lora"]
 _MODEL_DEFAULTS = _DEFAULTS["model"]
 _TRAINING_DEFAULTS = _DEFAULTS["training"]
 
@@ -103,8 +103,8 @@ class TrainingInfo(BaseModel):
     run_id: Optional[str] = Field(default=_TRAINING_DEFAULTS["run_id"])
     callback: CalbackInfo = Field(default_factory=CalbackInfo)
     model: ModelInfo = Field(default_factory=ModelInfo)
-    lora: Optional[LoraInfo] = Field(default=_TRAINING_DEFAULTS.get("lora"))
-    use_lora: bool = Field(default=_TRAINING_DEFAULTS.get("use_lora"))
+    lora: Optional[LoraInfo] = Field(default_factory=LoraInfo)
+    use_lora: bool = Field(default=_TRAINING_DEFAULTS["use_lora"])
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:
@@ -130,3 +130,10 @@ class TrainingInfo(BaseModel):
             raise ValueError(msg)
         object.__setattr__(self, "timesteps", value)
         return self
+
+    @model_validator(mode="after")
+    def _disable_lora(self) -> TrainingInfo:
+        if not use_lora:
+            self.lora = None
+        return self
+

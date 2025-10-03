@@ -3,11 +3,11 @@ callback:
   mlflow_multiplier: 2
   success_multiplier: 20
   success_threshold: 0.8
-  render_end_only: true
+  render_end_only: false
   n_eval_episodes: 5
 
 lora:
-  lora_rank: 4
+  lora_rank: 6
   lora_alpha: null
   lora_dropout: 0.0
 
@@ -32,5 +32,5 @@ training:
   run_name: null
   model_folder: models
   timesteps: 1e7
-  run_id: null
-  use_lora: false
+  run_id: 97f2cbb0561947fabd6d8b08c7e73ce0
+  use_lora: true
