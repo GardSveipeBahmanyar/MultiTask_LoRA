@@ -3,6 +3,7 @@ callback:
   mlflow_multiplier: 2
   success_multiplier: 20
   success_threshold: 0.8
+  success_eval_episodes: 50
   render_end_only: false
   n_eval_episodes: 5
 

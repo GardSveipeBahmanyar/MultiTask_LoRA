@@ -130,7 +130,7 @@ def train(
     )
     success_callback = SuccessEntropyCallback(
         eval_env=evalenv,
-        n_eval_episodes=callback_info.n_eval_episodes,
+        n_eval_episodes=callback_info.success_eval_episodes,
         eval_freq=callback_freq * callback_info.success_multiplier,
         success_threshold=callback_info.success_threshold,
         verbose=model_info.verbose,

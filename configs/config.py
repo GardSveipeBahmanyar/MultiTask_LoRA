@@ -48,6 +48,9 @@ class CalbackInfo(BaseModel):
     mlflow_multiplier: int = Field(default=_CALLBACK_DEFAULTS["mlflow_multiplier"])
     success_multiplier: int = Field(default=_CALLBACK_DEFAULTS["success_multiplier"])
     success_threshold: float = Field(default=_CALLBACK_DEFAULTS["success_threshold"])
+    success_eval_episodes: int = Field(
+        default=_CALLBACK_DEFAULTS["success_eval_episodes"]
+    )
     render_end_only: bool = Field(default=_CALLBACK_DEFAULTS["render_end_only"])
     n_eval_episodes: int = Field(default=_CALLBACK_DEFAULTS["n_eval_episodes"], ge=1)
 
