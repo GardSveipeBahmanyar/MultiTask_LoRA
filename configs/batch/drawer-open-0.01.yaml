@@ -1,0 +1,9 @@
+training:
+  mt1_name: drawer-open-v3
+  run_name: drawer-open-wd-0.01
+
+model:
+  policy_kwargs:
+    optimizer_class: torch.optim.AdamW
+    optimizer_kwargs:
+      weight_decay: 0.01

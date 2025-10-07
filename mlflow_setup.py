@@ -227,7 +227,7 @@ def load_model(
     tuple[PPO, str]
         The loaded PPO model and the MT1 task name (run name).
     """
-    mt1_name = str(mlflow.get_run(run_id).info.run_name)
+    run_label = str(mlflow.get_run(run_id).info.run_name)
     client = MlflowClient()
     artifact_dir = Path("models") / run_id
     artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -281,19 +281,51 @@ def load_model(
         updated_manifest[relative_path] = {"size": info.file_size, "hash": file_hash}
 
     manifest_path.write_text(json.dumps(updated_manifest))
+    # Attempt to read the saved training_info.yaml to get the actual task name.
+    training_info_path = artifact_dir / "training_info.yaml"
+    task_name_from_yaml: str | None = None
+    if training_info_path.exists():
+        try:
+            data = yaml.safe_load(training_info_path.read_text())
+            task_section = data.get("training") if isinstance(data, dict) else None
+            if isinstance(task_section, dict):
+                raw_task_name = task_section.get("mt1_name")
+                if isinstance(raw_task_name, str) and raw_task_name.strip():
+                    task_name_from_yaml = raw_task_name.strip()
+        except Exception:  # pragma: no cover - defensive
+            task_name_from_yaml = None
+
     artifact_path = artifact_dir.as_posix() + "/"
     artifacts = [x.path for x in client.list_artifacts(run_id)]
     assert isinstance(artifacts, list)
     assert len(artifacts) and isinstance(artifacts[0], str)
+
+    search_candidates: list[str] = []
+    if run_label:
+        search_candidates.append(run_label)
+    if task_name_from_yaml and task_name_from_yaml not in search_candidates:
+        search_candidates.append(task_name_from_yaml)
+
+    artifact = None
     if use_best:
         artifact = first_match(artifacts, "best")  # type: ignore
     else:
-        artifact = first_match(artifacts, mt1_name)  # type: ignore
-    assert artifact
+        for candidate in search_candidates:
+            artifact = first_match(artifacts, candidate)  # type: ignore
+            if artifact:
+                break
+    if not artifact:
+        # Fallback: pick first zip artifact.
+        for cand in artifacts:
+            if cand.endswith(".zip"):
+                artifact = cand
+                break
+    assert artifact, "No suitable model artifact found."
 
     print(f"using {artifact_path + artifact}")
     if env:
         model = PPO.load(artifact_path + artifact, env=env)
     else:
         model = PPO.load(artifact_path + artifact)
-    return model, mt1_name
+    # Return the actual task name if available; else fallback to run label.
+    return model, (task_name_from_yaml or run_label)

@@ -18,6 +18,9 @@ model:
     net_arch:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
+    optimizer_class: torch.optim.Adam
+    optimizer_kwargs:
+      weight_decay: 0.0
   device: cpu
   verbose: 0
   n_threads: 4 

@@ -1,0 +1,9 @@
+training:
+  mt1_name: pick-place-v3
+  run_name: pick-place-wd-0.1
+
+model:
+  policy_kwargs:
+    optimizer_class: torch.optim.AdamW
+    optimizer_kwargs:
+      weight_decay: 0.1

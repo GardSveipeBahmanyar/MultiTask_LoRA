@@ -1,5 +1,6 @@
 import os
 import warnings
+import torch
 from datetime import datetime
 from typing import Any, Optional
 
@@ -234,7 +235,9 @@ def train(
             )
 
     os.makedirs(run_folder, exist_ok=True)
-    with mlflow.start_run(run_name=training_info.mt1_name):
+    # Use explicit run_name if provided; fallback to task (mt1) name.
+    mlflow_run_name = training_info.run_name or training_info.mt1_name
+    with mlflow.start_run(run_name=mlflow_run_name):
         info_dict = dump_info(training_info, run_folder)
         log_params(info_dict)
         path = ""
@@ -257,6 +260,7 @@ def train(
             print(f"\nInterrupted by user. Model saved to: {path}")
         else:
             path = os.path.join(run_folder, training_info.mt1_name)
+            # Note: artifact file base name still uses mt1 task name for backward compatibility.
             print(f"Training complete. Model saved to: {path}")
         finally:
             os.makedirs(training_info.model_folder, exist_ok=True)
