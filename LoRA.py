@@ -1,4 +1,3 @@
-# TODO: implement lora as a actor critic policy and run uv run train.py --timesteps 1e4 to test
 from __future__ import annotations
 
 import math

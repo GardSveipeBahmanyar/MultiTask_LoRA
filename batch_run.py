@@ -128,9 +128,7 @@ def main() -> None:
             if state["remaining"] == 0:
                 continue
             while state["remaining"] > 0 and len(batch) < max_workers:
-                batch.append(
-                    (state["path"], state["info"], state["next_run_idx"])
-                )
+                batch.append((state["path"], state["info"], state["next_run_idx"]))
                 state["remaining"] -= 1
                 state["next_run_idx"] += 1
             if len(batch) == max_workers:
