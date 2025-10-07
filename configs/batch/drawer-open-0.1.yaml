@@ -2,9 +2,11 @@ training:
   mt1_name: drawer-open-v3
   run_name: drawer-open-wd-0.1
   seed: 5490
+  timesteps: 2e6
 
 model:
-    policy_kwargs:
-      optimizer_class: torch.optim.AdamW
-      optimizer_kwargs:
-        weight_decay: 0.1
+  n_threads: 2
+  policy_kwargs:
+    optimizer_class: torch.optim.AdamW
+    optimizer_kwargs:
+      weight_decay: 0.1

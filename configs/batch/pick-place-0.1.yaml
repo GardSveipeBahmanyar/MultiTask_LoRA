@@ -2,8 +2,10 @@ training:
   mt1_name: pick-place-v3
   run_name: pick-place-wd-0.1
   seed: 5490
+  timesteps: 2e6
 
 model:
+  n_threads: 2
   policy_kwargs:
     optimizer_class: torch.optim.AdamW
     optimizer_kwargs:
