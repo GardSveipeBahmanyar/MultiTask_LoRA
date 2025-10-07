@@ -1,7 +1,10 @@
 training:
   mt1_name: pick-place-v3
-  run_name: pick-place-ec-0.1
+  run_name: pick-place-wd-0.1
   seed: 5490
 
 model:
-  ent_coef: 0.1
+  policy_kwargs:
+    optimizer_class: torch.optim.AdamW
+    optimizer_kwargs:
+      weight_decay: 0.1
