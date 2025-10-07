@@ -2,6 +2,8 @@ training:
   mt1_name: drawer-open-v3
   run_name: drawer-open-ec-0.001
   seed: 5490
+  timesteps: 2e6
 
 model:
+  n_threads: 2
   ent_coef: 0.001
