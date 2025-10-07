@@ -1,7 +1,0 @@
-training:
-  mt1_name: drawer-open-v3
-  run_name: drawer-open-ec-0.01
-  seed: 5490
-
-model:
-  ent_coef: 0.01

@@ -1,0 +1,10 @@
+training:
+  mt1_name: drawer-open-v3
+  run_name: drawer-open-[64, 64]
+  seed: 5490
+
+model:
+  policy_kwargs:
+    net_arch:
+      pi: [64, 64]
+      vf: [64, 64]
