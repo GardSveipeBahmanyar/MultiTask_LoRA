@@ -161,6 +161,7 @@ class TrainingInfo(BaseModel):
     model: ModelInfo = Field(default_factory=ModelInfo)
     lora: Optional[LoraInfo] = Field(default=_TRAINING_DEFAULTS.get("lora"))
     use_lora: bool = Field(default=_TRAINING_DEFAULTS.get("use_lora"))
+    seed: Optional[int] = Field(default=_TRAINING_DEFAULTS.get("seed"))
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:
@@ -188,3 +189,22 @@ class TrainingInfo(BaseModel):
         if value <= 0:
             raise ValueError(f"Timesteps must be positive; got {value}")
         return value
+
+    @field_validator("seed", mode="before")
+    @classmethod
+    def _parse_seed(cls, v: object) -> Optional[int]:
+        if v in (None, "", "null"):
+            return None
+        if isinstance(v, int):
+            return v
+        if isinstance(v, str):
+            s = v.strip()
+            if not s:
+                return None
+            if s.lower() in {"none", "null"}:
+                return None
+            try:
+                return int(s)
+            except ValueError as exc:  # pragma: no cover - defensive
+                raise ValueError(f"Invalid seed value '{v}'") from exc
+        raise ValueError(f"Seed must be an int or null; got {type(v)}")

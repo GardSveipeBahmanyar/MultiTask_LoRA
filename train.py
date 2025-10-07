@@ -92,6 +92,7 @@ def train(
     lora_info = training_info.lora
     callback_info = training_info.callback
     model_info = training_info.model
+    seed = training_info.seed
     ppo_kwargs = _collect_ppo_kwargs(model_info)
 
     thread_env_value = str(model_info.n_threads)
@@ -112,11 +113,13 @@ def train(
     venv = make_vec_env(
         make_single,
         n_envs=model_info.n_threads,
+        seed=seed,
     )
 
     evalenv = make_vec_env(
         make_single,
         n_envs=1,
+        seed=None if seed is None else seed + 10,  # slight offset to avoid identical streams
     )
 
     eval_callback = EvalCallback(
@@ -171,6 +174,22 @@ def train(
 
     model: BaseAlgorithm
 
+    if seed is not None:
+        # Set global seeds for reproducibility; torch optional fallback.
+        try:
+            import random, numpy as _np  # type: ignore
+            random.seed(seed)
+            _np.random.seed(seed)
+            try:
+                import torch as _torch  # type: ignore
+                _torch.manual_seed(seed)
+                if _torch.cuda.is_available():  # pragma: no cover - device specific
+                    _torch.cuda.manual_seed_all(seed)
+            except Exception:  # pragma: no cover - torch optional
+                pass
+        except Exception:  # pragma: no cover - safety
+            pass
+
     if lora_info is not None:
         if not training_info.run_id:
             raise ValueError("LoRA fine-tuning requires an existing run_id.")
@@ -196,6 +215,7 @@ def train(
             LoRAActorCriticPolicy,
             venv,
             policy_kwargs=lora_kwargs,
+            seed=seed,
             **ppo_kwargs,
         )
     else:
@@ -226,11 +246,17 @@ def train(
                 "Further training a model trained for the task "
                 f"{old_mt1_name} for the new task {training_info.mt1_name}"
             )
+            if seed is not None and hasattr(model, "set_random_seed"):
+                try:
+                    model.set_random_seed(seed)  # type: ignore[attr-defined]
+                except Exception:  # pragma: no cover - stable-baselines version differences
+                    pass
         else:
             model = PPO(
                 model_info.policy,
                 venv,
                 policy_kwargs=dict(model_info.policy_kwargs),
+                seed=seed,
                 **ppo_kwargs,
             )
 

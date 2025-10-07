@@ -1,6 +1,7 @@
 training:
   mt1_name: pick-place-v3
   run_name: pick-place-ec-0.001
+  seed: 5490
 
 model:
   ent_coef: 0.001
