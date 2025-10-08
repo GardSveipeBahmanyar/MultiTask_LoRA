@@ -26,7 +26,7 @@ model:
   n_steps: 8192
   batch_size: 256
   learning_rate: 0.0003
-  repeat_steps: 1
+  repeat_steps: 2
   use_sde: false
   ent_coef: 0.0
   clip_range: 0.2
