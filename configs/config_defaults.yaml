@@ -19,6 +19,7 @@ model:
     net_arch:
       pi: [256, 256, 256]
       vf: [256, 256, 256]
+    ortho_init: false
   device: cpu
   verbose: 0
   n_threads: 8 
@@ -29,10 +30,10 @@ model:
   ent_coef: 0.0
 
 training:
-  mt1_name: drawer-open-v3
+  mt1_name: pick-place-v3
   run_name: null
   model_folder: models
-  timesteps: 1e5
-  run_id: 97f2cbb0561947fabd6d8b08c7e73ce0
+  timesteps: 3e6
+  run_id: null
   use_lora: false
   seed: 42

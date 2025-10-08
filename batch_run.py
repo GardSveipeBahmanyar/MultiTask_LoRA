@@ -66,7 +66,7 @@ def _worker_entry(config_path_str: str, progress_id: str, queue: mp.Queue) -> No
         queue.put((progress_id, "done", None))
 
 
-def main() -> None:
+def _build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Launch training runs in parallel for configs in configs/batch."
     )
@@ -82,7 +82,19 @@ def main() -> None:
         default=1,
         help="Repeat each training configuration N times.",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--run-name",
+        type=str,
+        default="batch_run",
+        help="Custom mlflow run name for this batch execution.",
+    )
+    return parser
+
+
+
+def main(args: argparse.Namespace | None = None) -> None:
+    if args is None:
+        args = _build_argument_parser().parse_args()
 
     if not BATCH_DIR.exists():
         msg = f"Batch config directory not found: {BATCH_DIR}"
@@ -237,12 +249,14 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_kwargs: dict[str, object] = {"run_name": "batch_run"}
+    cli_args = _build_argument_parser().parse_args()
+
+    run_kwargs: dict[str, object] = {"run_name": cli_args.run_name}
     if mlflow.active_run() is not None:
         run_kwargs["nested"] = True
     with mlflow.start_run(**run_kwargs) as batch_run:
         os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
         try:
-            main()
+            main(cli_args)
         finally:
             os.environ.pop("MLFLOW_BATCH_PARENT_RUN_ID", None)

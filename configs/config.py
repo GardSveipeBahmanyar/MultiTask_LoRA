@@ -93,6 +93,15 @@ class ModelInfo(BaseModel):
         object.__setattr__(self, "n_steps", adjusted_steps)
         return self
 
+    @model_validator(mode="after")
+    def _resolve_policy_kwargs(self) -> ModelInfo:
+        policy_kwargs = dict(self.policy_kwargs)
+        activation = policy_kwargs.get("activation_fn")
+        if isinstance(activation, str):
+            policy_kwargs["activation_fn"] = _resolve_attr(activation)
+            object.__setattr__(self, "policy_kwargs", policy_kwargs)
+        return self
+
 
 class TrainingInfo(BaseModel):
     """Top-level training configuration."""

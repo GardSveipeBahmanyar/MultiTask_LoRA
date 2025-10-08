@@ -1,0 +1,9 @@
+model:
+  policy: MlpPolicy
+  policy_kwargs:
+    activation_fn: torch.nn.ReLU
+    net_arch:
+      pi: [128, 128]
+      vf: [128, 128]
+    ortho_init: false
+ 
