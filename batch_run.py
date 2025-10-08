@@ -9,6 +9,9 @@ from pathlib import Path
 from queue import Empty
 from typing import Iterable
 
+import os
+import mlflow
+
 import yaml
 from tqdm import tqdm
 
@@ -128,9 +131,7 @@ def main() -> None:
             if state["remaining"] == 0:
                 continue
             while state["remaining"] > 0 and len(batch) < max_workers:
-                batch.append(
-                    (state["path"], state["info"], state["next_run_idx"])
-                )
+                batch.append((state["path"], state["info"], state["next_run_idx"]))
                 state["remaining"] -= 1
                 state["next_run_idx"] += 1
             if len(batch) == max_workers:
@@ -236,4 +237,12 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    run_kwargs: dict[str, object] = {"run_name": "batch_run"}
+    if mlflow.active_run() is not None:
+        run_kwargs["nested"] = True
+    with mlflow.start_run(**run_kwargs) as batch_run:
+        os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
+        try:
+            main()
+        finally:
+            os.environ.pop("MLFLOW_BATCH_PARENT_RUN_ID", None)
