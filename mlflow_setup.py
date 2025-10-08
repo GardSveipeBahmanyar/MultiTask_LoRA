@@ -6,6 +6,7 @@ import numpy as np
 import mlflow
 from pathlib import Path
 from mlflow.tracking import MlflowClient
+import pandas as pd
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import VecEnv
@@ -150,6 +151,33 @@ class MLflowCallback(BaseCallback):
 MLFLOW_URI = "http://158.39.48.155:8885"
 mlflow.set_tracking_uri(MLFLOW_URI)
 mlflow.set_experiment(Repo(".").active_branch.name)
+client = mlflow.MlflowClient()
+
+
+def get_rewards_and_timesteps(
+    run_name: str, use_lora: bool, lora_rank: str | None = None
+) -> tuple[list[list[float]], list[list[int]]]:
+    filter_parts = [
+        f'attributes.run_name = "{run_name}"',
+        f'params.use_lora = "{str(use_lora)}"',
+    ]
+    if use_lora and lora_rank is not None:
+        filter_parts.append(f'params.lora.lora_rank = "{lora_rank}"')
+    filter_string = " AND ".join(filter_parts)
+    runs: pd.DataFrame = mlflow.search_runs(
+        experiment_names=["batch_run"],
+        filter_string=filter_string,
+    )  # type: ignore
+
+    run_ids = runs["run_id"].tolist()
+    metric_histories = [
+        client.get_metric_history(run_id, "reward") for run_id in run_ids
+    ]
+
+    rewards = [[entry.value for entry in history] for history in metric_histories]
+    timesteps = [[entry.step for entry in history] for history in metric_histories]
+
+    return rewards, timesteps
 
 
 def log_model(
@@ -157,6 +185,7 @@ def log_model(
     path: str | None = None,
     model: PPO | None = None,
     mt1_name: str | None = None,
+    render_best: bool = False,
 ):
     """
     Save and log the current model and run artifacts to MLflow.
@@ -176,6 +205,11 @@ def log_model(
     mt1_name : str | None
         Optional MT1 task name required for GIF rendering.
     """
+    if render_best and mt1_name:
+        best_model_path = Path(run_folder) / "best_model.zip"
+        if best_model_path.exists():
+            best_model = PPO.load(str(best_model_path))
+            render_gif(mt1_name, best_model, str(best_model_path.with_suffix(".gif")))
     if model and path and mt1_name:
         model.save(path)
         render_gif(mt1_name, model, path + ".gif")

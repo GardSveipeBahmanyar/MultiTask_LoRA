@@ -9,6 +9,9 @@ from pathlib import Path
 from queue import Empty
 from typing import Iterable
 
+import os
+import mlflow
+
 import yaml
 from tqdm import tqdm
 
@@ -41,27 +44,26 @@ def _load_training_info(config_path: Path) -> TrainingInfo:
     return TrainingInfo(**data)
 
 
-def _worker_entry(config_path_str: str, queue: mp.Queue) -> None:
+def _worker_entry(config_path_str: str, progress_id: str, queue: mp.Queue) -> None:
     config_path = Path(config_path_str)
-    config_name = config_path.name
     try:
         training_info = _load_training_info(config_path)
     except Exception as exc:  # pragma: no cover - defensive logging
-        queue.put((config_name, "error", str(exc)))
+        queue.put((progress_id, "error", str(exc)))
         return
 
-    queue.put((config_name, "start", int(training_info.timesteps)))
+    queue.put((progress_id, "start", int(training_info.timesteps)))
 
     try:
         train(
             training_info,
             progress_queue=queue,
-            progress_id=config_name,
+            progress_id=progress_id,
         )
     except Exception as exc:  # pragma: no cover - defensive logging
-        queue.put((config_name, "error", str(exc)))
+        queue.put((progress_id, "error", str(exc)))
     else:
-        queue.put((config_name, "done", None))
+        queue.put((progress_id, "done", None))
 
 
 def main() -> None:
@@ -71,8 +73,14 @@ def main() -> None:
     parser.add_argument(
         "--max-parallel",
         type=int,
-        default=None,
+        default=10,
         help="Maximum number of parallel runs (defaults to number of configs).",
+    )
+    parser.add_argument(
+        "--n-runs",
+        type=int,
+        default=1,
+        help="Repeat each training configuration N times.",
     )
     args = parser.parse_args()
 
@@ -97,18 +105,49 @@ def main() -> None:
     if not valid_items:
         return
 
+    if args.n_runs <= 0:
+        print("--n-runs must be positive if provided.", file=sys.stderr)
+        return
+
     max_workers = args.max_parallel or len(valid_items)
     if max_workers <= 0:
         print("--max-parallel must be positive if provided.", file=sys.stderr)
         return
 
-    total_runs = len(valid_items)
-    print(f"Starting {total_runs} training runs with up to {max_workers} in parallel...")
+    config_states = [
+        {
+            "path": config_path,
+            "info": info,
+            "remaining": args.n_runs,
+            "next_run_idx": 1,
+        }
+        for config_path, info in valid_items
+    ]
+
+    pending_runs: list[tuple[Path, TrainingInfo, int]] = []
+    while any(state["remaining"] > 0 for state in config_states):
+        batch: list[tuple[Path, TrainingInfo, int]] = []
+        for state in config_states:
+            if state["remaining"] == 0:
+                continue
+            while state["remaining"] > 0 and len(batch) < max_workers:
+                batch.append((state["path"], state["info"], state["next_run_idx"]))
+                state["remaining"] -= 1
+                state["next_run_idx"] += 1
+            if len(batch) == max_workers:
+                break
+        pending_runs.extend(batch)
+
+    pending = deque(pending_runs)
+
+    total_runs = len(pending)
+    print(
+        f"Starting {total_runs} training runs with up to {max_workers} in parallel..."
+    )
 
     ctx = mp.get_context("spawn")
     event_queue: mp.Queue[tuple[str, str, int | None]] = ctx.Queue()
 
-    pending = deque(valid_items)
     active: dict[str, tuple[mp.Process, int]] = {}
     bars: dict[str, tqdm] = {}
 
@@ -119,23 +158,33 @@ def main() -> None:
         while pending or active:
             while pending and slots and len(active) < max_workers:
                 position = heapq.heappop(slots)
-                config_path, info = pending.popleft()
+                config_path, info, run_idx = pending.popleft()
+                progress_id = (
+                    config_path.name
+                    if args.n_runs == 1
+                    else f"{config_path.name}#run{run_idx}"
+                )
+                desc = (
+                    config_path.stem
+                    if args.n_runs == 1
+                    else f"{config_path.stem} (run {run_idx}/{args.n_runs})"
+                )
                 bar = tqdm(
                     total=int(info.timesteps),
                     position=position,
                     leave=True,
-                    desc=config_path.stem,
+                    desc=desc,
                     dynamic_ncols=True,
                 )
-                bars[config_path.name] = bar
+                bars[progress_id] = bar
 
                 process = ctx.Process(
                     target=_worker_entry,
-                    args=(str(config_path), event_queue),
+                    args=(str(config_path), progress_id, event_queue),
                     daemon=True,
                 )
                 process.start()
-                active[config_path.name] = (process, position)
+                active[progress_id] = (process, position)
 
             try:
                 config_name, event, payload = event_queue.get(timeout=0.1)
@@ -188,4 +237,12 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    run_kwargs: dict[str, object] = {"run_name": "batch_run"}
+    if mlflow.active_run() is not None:
+        run_kwargs["nested"] = True
+    with mlflow.start_run(**run_kwargs) as batch_run:
+        os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
+        try:
+            main()
+        finally:
+            os.environ.pop("MLFLOW_BATCH_PARENT_RUN_ID", None)

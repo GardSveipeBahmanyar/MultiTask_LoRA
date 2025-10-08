@@ -36,7 +36,7 @@ def _policy_kwargs_factory() -> dict[str, Any]:
     return policy_kwargs
 
 _CALLBACK_DEFAULTS = _DEFAULTS["callback"]
-_LORA_DEFAULTS = _DEFAULTS.get("lora", {})
+_LORA_DEFAULTS = _DEFAULTS["lora"]
 _MODEL_DEFAULTS = _DEFAULTS["model"]
 _TRAINING_DEFAULTS = _DEFAULTS["training"]
 
@@ -50,6 +50,9 @@ class CalbackInfo(BaseModel):
     mlflow_multiplier: int = Field(default=_CALLBACK_DEFAULTS["mlflow_multiplier"])
     success_multiplier: int = Field(default=_CALLBACK_DEFAULTS["success_multiplier"])
     success_threshold: float = Field(default=_CALLBACK_DEFAULTS["success_threshold"])
+    success_eval_episodes: int = Field(
+        default=_CALLBACK_DEFAULTS["success_eval_episodes"]
+    )
     render_end_only: bool = Field(default=_CALLBACK_DEFAULTS["render_end_only"])
     n_eval_episodes: int = Field(default=_CALLBACK_DEFAULTS["n_eval_episodes"], ge=1)
 
@@ -159,6 +162,7 @@ class TrainingInfo(BaseModel):
     run_id: Optional[str] = Field(default=_TRAINING_DEFAULTS["run_id"])
     callback: CalbackInfo = Field(default_factory=CalbackInfo)
     model: ModelInfo = Field(default_factory=ModelInfo)
+
     lora: Optional[LoraInfo] = Field(default=_TRAINING_DEFAULTS.get("lora"))
     use_lora: bool = Field(default=_TRAINING_DEFAULTS.get("use_lora"))
     seed: Optional[int] = Field(default=_TRAINING_DEFAULTS.get("seed"))
@@ -187,8 +191,16 @@ class TrainingInfo(BaseModel):
                 raise ValueError(f"Invalid timesteps value: '{v}'") from exc
             value = int(num)
         if value <= 0:
-            raise ValueError(f"Timesteps must be positive; got {value}")
-        return value
+            msg = f"Timesteps must be positive; got {value}"
+            raise ValueError(msg)
+        object.__setattr__(self, "timesteps", value)
+        return self
+
+    @model_validator(mode="after")
+    def _disable_lora(self) -> TrainingInfo:
+        if not self.use_lora:
+            object.__setattr__(self, "lora", None)
+        return self
 
     @field_validator("seed", mode="before")
     @classmethod

@@ -94,6 +94,7 @@ def train(
     model_info = training_info.model
     seed = training_info.seed
     ppo_kwargs = _collect_ppo_kwargs(model_info)
+    seed = training_info.seed
 
     thread_env_value = str(model_info.n_threads)
     os.environ["OMP_NUM_THREADS"] = thread_env_value
@@ -134,7 +135,7 @@ def train(
     )
     success_callback = SuccessEntropyCallback(
         eval_env=evalenv,
-        n_eval_episodes=callback_info.n_eval_episodes,
+        n_eval_episodes=callback_info.success_eval_episodes,
         eval_freq=callback_freq * callback_info.success_multiplier,
         success_threshold=callback_info.success_threshold,
         verbose=model_info.verbose,
@@ -198,10 +199,11 @@ def train(
             use_best=False,
             env=venv,
         )
-        print(
-            "Further training a model trained for the task "
-            f"{old_mt1_name} for the new task {training_info.mt1_name} using LoRA adapters"
-        )
+        if model_info.verbose:
+            print(
+                "Further training a model trained for the task "
+                f"{old_mt1_name} for the new task {training_info.mt1_name} using LoRA adapters"
+            )
         lora_kwargs = {
             **model_info.policy_kwargs,
             "pretrained_model": pretrained_model,
@@ -231,6 +233,8 @@ def train(
             model.batch_size = model_info.batch_size
             model.use_sde = model_info.use_sde
             model.ent_coef = model_info.ent_coef
+            if hasattr(model, "set_random_seed"):
+                model.set_random_seed(seed)
             buffer_cls = model.rollout_buffer_class or type(model.rollout_buffer)
             model.rollout_buffer = buffer_cls(
                 model.n_steps,
@@ -242,10 +246,11 @@ def train(
                 n_envs=model.n_envs,
                 **getattr(model, "rollout_buffer_kwargs", {}),
             )
-            print(
-                "Further training a model trained for the task "
-                f"{old_mt1_name} for the new task {training_info.mt1_name}"
-            )
+            if model_info.verbose:
+                print(
+                    "Further training a model trained for the task "
+                    f"{old_mt1_name} for the new task {training_info.mt1_name}"
+                )
             if seed is not None and hasattr(model, "set_random_seed"):
                 try:
                     model.set_random_seed(seed)  # type: ignore[attr-defined]
@@ -261,9 +266,19 @@ def train(
             )
 
     os.makedirs(run_folder, exist_ok=True)
-    # Use explicit run_name if provided; fallback to task (mt1) name.
+    parent_run_id = os.environ.get("MLFLOW_BATCH_PARENT_RUN_ID")
+    run_tags: dict[str, str] = {}
+    if parent_run_id:
+        run_tags["mlflow.parentRunId"] = parent_run_id
+    
     mlflow_run_name = training_info.run_name or training_info.mt1_name
-    with mlflow.start_run(run_name=mlflow_run_name):
+    run_kwargs: dict[str, Any] = {"run_name": mlflow_run_name}
+    if run_tags:
+        run_kwargs["tags"] = run_tags
+    if mlflow.active_run() is not None:
+        run_kwargs["nested"] = True
+
+    with mlflow.start_run(**run_kwargs):
         info_dict = dump_info(training_info, run_folder)
         log_params(info_dict)
         path = ""
@@ -286,8 +301,8 @@ def train(
             print(f"\nInterrupted by user. Model saved to: {path}")
         else:
             path = os.path.join(run_folder, training_info.mt1_name)
-            # Note: artifact file base name still uses mt1 task name for backward compatibility.
-            print(f"Training complete. Model saved to: {path}")
+            if model.verbose:
+                print(f"Training complete. Model saved to: {path}")
         finally:
             os.makedirs(training_info.model_folder, exist_ok=True)
             log_model(
@@ -295,4 +310,5 @@ def train(
                 run_folder=run_folder,
                 model=model,
                 mt1_name=training_info.mt1_name,
+                render_best=True,
             )
