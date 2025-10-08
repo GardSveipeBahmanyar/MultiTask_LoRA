@@ -68,8 +68,14 @@ def _collect_ppo_kwargs(model_info: ModelInfo) -> dict[str, Any]:
         "verbose": model_info.verbose,
         "n_steps": model_info.n_steps,
         "batch_size": model_info.batch_size,
+        "learning_rate": model_info.learning_rate,
         "use_sde": model_info.use_sde,
         "ent_coef": model_info.ent_coef,
+        "clip_range": model_info.clip_range,
+        "gae_lambda": model_info.gae_lambda,
+        "gamma": model_info.gamma,
+        "vf_coef": model_info.vf_coef,
+        "max_grad_norm": model_info.max_grad_norm,
     }
 
 
@@ -213,8 +219,15 @@ def train(
             model.verbose = model_info.verbose
             model.n_steps = model_info.n_steps
             model.batch_size = model_info.batch_size
+            model.learning_rate = model_info.learning_rate
             model.use_sde = model_info.use_sde
             model.ent_coef = model_info.ent_coef
+            model.clip_range = model_info.clip_range
+            model.gae_lambda = model_info.gae_lambda
+            model.gamma = model_info.gamma
+            model.vf_coef = model_info.vf_coef
+            model.max_grad_norm = model_info.max_grad_norm
+            model._setup_lr_schedule()
             if hasattr(model, "set_random_seed"):
                 model.set_random_seed(seed)
             buffer_cls = model.rollout_buffer_class or type(model.rollout_buffer)

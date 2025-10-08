@@ -77,9 +77,15 @@ class ModelInfo(BaseModel):
     n_threads: int = Field(default=_MODEL_DEFAULTS["n_threads"], ge=1)
     n_steps: int = Field(default=_MODEL_DEFAULTS["n_steps"], ge=1)
     batch_size: int = Field(default=_MODEL_DEFAULTS["batch_size"], ge=1)
+    learning_rate: float = Field(default=_MODEL_DEFAULTS["learning_rate"], gt=0)
     repeat_steps: int = Field(default=_MODEL_DEFAULTS["repeat_steps"])
     use_sde: bool = Field(default=_MODEL_DEFAULTS["use_sde"])
     ent_coef: float = Field(default=_MODEL_DEFAULTS["ent_coef"])
+    clip_range: float = Field(default=_MODEL_DEFAULTS["clip_range"], gt=0)
+    gae_lambda: float = Field(default=_MODEL_DEFAULTS["gae_lambda"], ge=0, le=1)
+    gamma: float = Field(default=_MODEL_DEFAULTS["gamma"], gt=0)
+    vf_coef: float = Field(default=_MODEL_DEFAULTS["vf_coef"], ge=0)
+    max_grad_norm: float = Field(default=_MODEL_DEFAULTS["max_grad_norm"], gt=0)
 
     @model_validator(mode="after")
     def _nullify_ent_coef_for_sde(self) -> ModelInfo:

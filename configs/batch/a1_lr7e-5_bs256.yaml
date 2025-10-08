@@ -1,9 +1,8 @@
 model:
-  policy: MlpPolicy
   policy_kwargs:
-    activation_fn: torch.nn.Tanh
     net_arch:
       pi: [128, 128]
       vf: [128, 128]
-    ortho_init: true
- 
+  learning_rate: 7e-5
+  batch_size: 256
+  n_threads: 8

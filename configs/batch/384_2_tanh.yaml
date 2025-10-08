@@ -1,9 +1,0 @@
-model:
-  policy: MlpPolicy
-  policy_kwargs:
-    activation_fn: torch.nn.Tanh
-    net_arch:
-      pi: [384, 384]
-      vf: [384, 384]
-    ortho_init: true
- 
