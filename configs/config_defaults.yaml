@@ -39,7 +39,7 @@ training:
   mt1_name: pick-place-v3
   run_name: null
   model_folder: models
-  timesteps: 1e4 
+  timesteps: 5e6 
   run_id: null
   use_lora: false
   seed: 42
