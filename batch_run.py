@@ -9,6 +9,9 @@ from pathlib import Path
 from queue import Empty
 from typing import Iterable
 
+import os
+import mlflow
+
 import yaml
 from tqdm import tqdm
 
@@ -234,4 +237,12 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    run_kwargs: dict[str, object] = {"run_name": "batch_run"}
+    if mlflow.active_run() is not None:
+        run_kwargs["nested"] = True
+    with mlflow.start_run(**run_kwargs) as batch_run:
+        os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
+        try:
+            main()
+        finally:
+            os.environ.pop("MLFLOW_BATCH_PARENT_RUN_ID", None)
