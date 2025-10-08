@@ -248,7 +248,8 @@ def train(
     if parent_run_id:
         run_tags["mlflow.parentRunId"] = parent_run_id
 
-    run_kwargs: dict[str, Any] = {"run_name": training_info.mt1_name}
+    # Prefer explicit run_name if provided; otherwise fall back to mt1_name.
+    run_kwargs: dict[str, Any] = {"run_name": training_info.run_name or training_info.mt1_name}
     if run_tags:
         run_kwargs["tags"] = run_tags
     if mlflow.active_run() is not None:

@@ -7,7 +7,7 @@ import sys
 from collections import deque
 from pathlib import Path
 from queue import Empty
-from typing import Iterable
+from typing import Iterable, Any
 
 import os
 import mlflow
@@ -82,167 +82,184 @@ def main() -> None:
         default=1,
         help="Repeat each training configuration N times.",
     )
+    parser.add_argument(
+        "--batch-run-name",
+        type=str,
+        default="batch_run",
+        help="MLflow run_name for the parent batch run (default: batch_run).",
+    )
     args = parser.parse_args()
 
-    if not BATCH_DIR.exists():
-        msg = f"Batch config directory not found: {BATCH_DIR}"
-        raise FileNotFoundError(msg)
-
-    config_paths = list(_iter_config_paths(BATCH_DIR))
-    if not config_paths:
-        print("No YAML configs found in configs/batch; nothing to do.")
-        return
-
-    valid_items: list[tuple[Path, TrainingInfo]] = []
-    for config_path in config_paths:
+    with mlflow.start_run(
+        run_name=args.batch_run_name,
+        nested=mlflow.active_run() is not None,
+    ) as batch_run:
+        os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
         try:
-            info = _load_training_info(config_path)
-        except Exception as exc:
-            print(f"Failed to load config '{config_path}': {exc}", file=sys.stderr)
-        else:
-            valid_items.append((config_path, info))
+            if not BATCH_DIR.exists():
+                msg = f"Batch config directory not found: {BATCH_DIR}"
+                raise FileNotFoundError(msg)
 
-    if not valid_items:
-        return
+            config_paths = list(_iter_config_paths(BATCH_DIR))
+            if not config_paths:
+                print("No YAML configs found in configs/batch; nothing to do.")
+                return
 
-    if args.n_runs <= 0:
-        print("--n-runs must be positive if provided.", file=sys.stderr)
-        return
+            valid_items: list[tuple[Path, TrainingInfo]] = []
+            for config_path in config_paths:
+                try:
+                    info = _load_training_info(config_path)
+                except Exception as exc:
+                    print(
+                        f"Failed to load config '{config_path}': {exc}",
+                        file=sys.stderr,
+                    )
+                else:
+                    valid_items.append((config_path, info))
 
-    max_workers = args.max_parallel or len(valid_items)
-    if max_workers <= 0:
-        print("--max-parallel must be positive if provided.", file=sys.stderr)
-        return
+            if not valid_items:
+                return
 
-    config_states = [
-        {
-            "path": config_path,
-            "info": info,
-            "remaining": args.n_runs,
-            "next_run_idx": 1,
-        }
-        for config_path, info in valid_items
-    ]
+            if args.n_runs <= 0:
+                print("--n-runs must be positive if provided.", file=sys.stderr)
+                return
 
-    pending_runs: list[tuple[Path, TrainingInfo, int]] = []
-    while any(state["remaining"] > 0 for state in config_states):
-        batch: list[tuple[Path, TrainingInfo, int]] = []
-        for state in config_states:
-            if state["remaining"] == 0:
-                continue
-            while state["remaining"] > 0 and len(batch) < max_workers:
-                batch.append((state["path"], state["info"], state["next_run_idx"]))
-                state["remaining"] -= 1
-                state["next_run_idx"] += 1
-            if len(batch) == max_workers:
-                break
-        pending_runs.extend(batch)
-
-    pending = deque(pending_runs)
-
-    total_runs = len(pending)
-    print(
-        f"Starting {total_runs} training runs with up to {max_workers} in parallel..."
-    )
-
-    ctx = mp.get_context("spawn")
-    event_queue: mp.Queue[tuple[str, str, int | None]] = ctx.Queue()
-
-    active: dict[str, tuple[mp.Process, int]] = {}
-    bars: dict[str, tqdm] = {}
-
-    slots = list(range(min(max_workers, total_runs))) or [0]
-    heapq.heapify(slots)
-
-    try:
-        while pending or active:
-            while pending and slots and len(active) < max_workers:
-                position = heapq.heappop(slots)
-                config_path, info, run_idx = pending.popleft()
-                progress_id = (
-                    config_path.name
-                    if args.n_runs == 1
-                    else f"{config_path.name}#run{run_idx}"
+            max_workers = args.max_parallel or len(valid_items)
+            if max_workers <= 0:
+                print(
+                    "--max-parallel must be positive if provided.",
+                    file=sys.stderr,
                 )
-                desc = (
-                    config_path.stem
-                    if args.n_runs == 1
-                    else f"{config_path.stem} (run {run_idx}/{args.n_runs})"
-                )
-                bar = tqdm(
-                    total=int(info.timesteps),
-                    position=position,
-                    leave=True,
-                    desc=desc,
-                    dynamic_ncols=True,
-                )
-                bars[progress_id] = bar
+                return
 
-                process = ctx.Process(
-                    target=_worker_entry,
-                    args=(str(config_path), progress_id, event_queue),
-                    daemon=True,
-                )
-                process.start()
-                active[progress_id] = (process, position)
+            config_states = [
+                {
+                    "path": config_path,
+                    "info": info,
+                    "remaining": args.n_runs,
+                    "next_run_idx": 1,
+                }
+                for config_path, info in valid_items
+            ]
+
+            pending_runs: list[tuple[Path, TrainingInfo, int]] = []
+            while any(state["remaining"] > 0 for state in config_states):
+                batch: list[tuple[Path, TrainingInfo, int]] = []
+                for state in config_states:
+                    if state["remaining"] == 0:
+                        continue
+                    while state["remaining"] > 0 and len(batch) < max_workers:
+                        batch.append(
+                            (state["path"], state["info"], state["next_run_idx"])
+                        )
+                        state["remaining"] -= 1
+                        state["next_run_idx"] += 1
+                    if len(batch) == max_workers:
+                        break
+                pending_runs.extend(batch)
+
+            pending = deque(pending_runs)
+
+            total_runs = len(pending)
+            print(
+                f"Starting {total_runs} training runs with up to {max_workers} in parallel..."
+            )
+
+            ctx = mp.get_context("spawn")
+            event_queue: mp.Queue[tuple[str, str, int | None]] = ctx.Queue()
+
+            # Use relaxed typing here because spawn context may return a SpawnProcess subtype.
+            active: dict[str, tuple[Any, int]] = {}
+            bars: dict[str, tqdm] = {}
+
+            slots = list(range(min(max_workers, total_runs))) or [0]
+            heapq.heapify(slots)
 
             try:
-                config_name, event, payload = event_queue.get(timeout=0.1)
-            except Empty:
-                pass
-            else:
-                bar = bars.get(config_name)
-                if event == "start" and bar is not None and payload is not None:
-                    bar.total = int(payload)
-                elif event == "update" and bar is not None and payload is not None:
-                    current = int(payload)
-                    bar.update(max(0, current - bar.n))
-                elif event in {"done", "error"}:
-                    proc, pos = active.pop(config_name, (None, None))
-                    if proc is not None:
-                        proc.join()
-                    if event == "error":
-                        message = payload or "unknown error"
-                        if bar is not None:
-                            bar.write(
-                                f"Run failed for config '{config_name}': {message}"
-                            )
-                    if bar is not None:
-                        if event == "done" and bar.n < bar.total:
-                            bar.update(bar.total - bar.n)
-                        bar.close()
-                    bars.pop(config_name, None)
-                    if pos is not None:
-                        heapq.heappush(slots, pos)
+                while pending or active:
+                    while pending and slots and len(active) < max_workers:
+                        position = heapq.heappop(slots)
+                        config_path, info, run_idx = pending.popleft()
+                        progress_id = (
+                            config_path.name
+                            if args.n_runs == 1
+                            else f"{config_path.name}#run{run_idx}"
+                        )
+                        desc = (
+                            config_path.stem
+                            if args.n_runs == 1
+                            else f"{config_path.stem} (run {run_idx}/{args.n_runs})"
+                        )
+                        bar = tqdm(
+                            total=int(info.timesteps),
+                            position=position,
+                            leave=True,
+                            desc=desc,
+                            dynamic_ncols=True,
+                        )
+                        bars[progress_id] = bar
 
-            finished = [
-                name for name, (proc, _) in active.items() if not proc.is_alive()
-            ]
-            for name in finished:
-                proc, pos = active.pop(name)
-                proc.join()
-                bar = bars.pop(name, None)
-                if bar is not None:
+                        process = ctx.Process(
+                            target=_worker_entry,
+                            args=(str(config_path), progress_id, event_queue),
+                            daemon=True,
+                        )
+                        process.start()
+                        active[progress_id] = (process, position)
+
+                    try:
+                        config_name, event, payload = event_queue.get(timeout=0.1)
+                    except Empty:
+                        pass
+                    else:
+                        bar = bars.get(config_name)
+                        if event == "start" and bar is not None and payload is not None:
+                            bar.total = int(payload)
+                        elif (
+                            event == "update" and bar is not None and payload is not None
+                        ):
+                            current = int(payload)
+                            bar.update(max(0, current - bar.n))
+                        elif event in {"done", "error"}:
+                            proc, pos = active.pop(config_name, (None, None))
+                            if proc is not None:
+                                proc.join()
+                            if event == "error":
+                                message = payload or "unknown error"
+                                if bar is not None:
+                                    bar.write(
+                                        f"Run failed for config '{config_name}': {message}"
+                                    )
+                            if bar is not None:
+                                if event == "done" and bar.n < bar.total:
+                                    bar.update(bar.total - bar.n)
+                                bar.close()
+                            bars.pop(config_name, None)
+                            if pos is not None:
+                                heapq.heappush(slots, pos)
+
+                    finished = [
+                        name for name, (proc, _) in active.items() if not proc.is_alive()
+                    ]
+                    for name in finished:
+                        proc, pos = active.pop(name)
+                        proc.join()
+                        bar = bars.pop(name, None)
+                        if bar is not None:
+                            bar.close()
+                        heapq.heappush(slots, pos)
+            except KeyboardInterrupt:
+                print("Interrupted! Terminating active runs...", file=sys.stderr)
+                for proc, _ in active.values():
+                    proc.terminate()
+            finally:
+                for proc, _ in active.values():
+                    proc.join()
+                for bar in bars.values():
                     bar.close()
-                heapq.heappush(slots, pos)
-    except KeyboardInterrupt:
-        print("Interrupted! Terminating active runs...", file=sys.stderr)
-        for proc, _ in active.values():
-            proc.terminate()
-    finally:
-        for proc, _ in active.values():
-            proc.join()
-        for bar in bars.values():
-            bar.close()
+        finally:
+            os.environ.pop("MLFLOW_BATCH_PARENT_RUN_ID", None)
 
 
 if __name__ == "__main__":
-    run_kwargs: dict[str, object] = {"run_name": "batch_run"}
-    if mlflow.active_run() is not None:
-        run_kwargs["nested"] = True
-    with mlflow.start_run(**run_kwargs) as batch_run:
-        os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
-        try:
-            main()
-        finally:
-            os.environ.pop("MLFLOW_BATCH_PARENT_RUN_ID", None)
+    main()
