@@ -1,5 +1,6 @@
 import os
 import warnings
+import torch
 from datetime import datetime
 from typing import Any, Optional
 
@@ -91,6 +92,7 @@ def train(
     lora_info = training_info.lora
     callback_info = training_info.callback
     model_info = training_info.model
+    seed = training_info.seed
     ppo_kwargs = _collect_ppo_kwargs(model_info)
     seed = training_info.seed
 
@@ -118,7 +120,7 @@ def train(
     evalenv = make_vec_env(
         make_single,
         n_envs=1,
-        seed=seed,
+        seed=None if seed is None else seed + 10,  # slight offset to avoid identical streams
     )
 
     eval_callback = EvalCallback(
@@ -172,6 +174,22 @@ def train(
     callback = CallbackList(callbacks)
 
     model: BaseAlgorithm
+
+    if seed is not None:
+        # Set global seeds for reproducibility; torch optional fallback.
+        try:
+            import random, numpy as _np  # type: ignore
+            random.seed(seed)
+            _np.random.seed(seed)
+            try:
+                import torch as _torch  # type: ignore
+                _torch.manual_seed(seed)
+                if _torch.cuda.is_available():  # pragma: no cover - device specific
+                    _torch.cuda.manual_seed_all(seed)
+            except Exception:  # pragma: no cover - torch optional
+                pass
+        except Exception:  # pragma: no cover - safety
+            pass
 
     if lora_info is not None:
         if not training_info.run_id:
@@ -233,6 +251,11 @@ def train(
                     "Further training a model trained for the task "
                     f"{old_mt1_name} for the new task {training_info.mt1_name}"
                 )
+            if seed is not None and hasattr(model, "set_random_seed"):
+                try:
+                    model.set_random_seed(seed)  # type: ignore[attr-defined]
+                except Exception:  # pragma: no cover - stable-baselines version differences
+                    pass
         else:
             model = PPO(
                 model_info.policy,
@@ -247,8 +270,9 @@ def train(
     run_tags: dict[str, str] = {}
     if parent_run_id:
         run_tags["mlflow.parentRunId"] = parent_run_id
-
-    run_kwargs: dict[str, Any] = {"run_name": training_info.mt1_name}
+    
+    mlflow_run_name = training_info.run_name or training_info.mt1_name
+    run_kwargs: dict[str, Any] = {"run_name": mlflow_run_name}
     if run_tags:
         run_kwargs["tags"] = run_tags
     if mlflow.active_run() is not None:

@@ -1,0 +1,10 @@
+training:
+  mt1_name: pick-place-v3
+  run_name: pick-place-[400, 400, 400]
+  seed: 5490
+
+model:
+  policy_kwargs:
+    net_arch:
+      pi: [400, 400, 400]
+      vf: [400, 400, 400]

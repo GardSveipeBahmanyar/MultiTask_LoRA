@@ -19,6 +19,9 @@ model:
     net_arch:
       pi: [256, 256, 256]
       vf: [256, 256, 256]
+    optimizer_class: torch.optim.Adam
+    optimizer_kwargs:
+      weight_decay: 0.0
   device: cpu
   verbose: 0
   n_threads: 8 
@@ -35,4 +38,4 @@ training:
   timesteps: 1e5
   run_id: 97f2cbb0561947fabd6d8b08c7e73ce0
   use_lora: false
-  seed: 42
+  seed: null
