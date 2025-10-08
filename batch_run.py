@@ -73,7 +73,7 @@ def _build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-parallel",
         type=int,
-        default=10,
+        default=32,
         help="Maximum number of parallel runs (defaults to number of configs).",
     )
     parser.add_argument(
@@ -89,7 +89,6 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         help="Custom mlflow run name for this batch execution.",
     )
     return parser
-
 
 
 def main(args: argparse.Namespace | None = None) -> None:
