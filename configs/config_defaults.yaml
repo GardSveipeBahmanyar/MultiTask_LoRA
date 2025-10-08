@@ -35,3 +35,4 @@ training:
   timesteps: 1e5
   run_id: 97f2cbb0561947fabd6d8b08c7e73ce0
   use_lora: false
+  seed: 42

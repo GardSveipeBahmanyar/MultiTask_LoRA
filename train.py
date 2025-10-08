@@ -92,6 +92,7 @@ def train(
     callback_info = training_info.callback
     model_info = training_info.model
     ppo_kwargs = _collect_ppo_kwargs(model_info)
+    seed = training_info.seed
 
     thread_env_value = str(model_info.n_threads)
     os.environ["OMP_NUM_THREADS"] = thread_env_value
@@ -111,11 +112,13 @@ def train(
     venv = make_vec_env(
         make_single,
         n_envs=model_info.n_threads,
+        seed=seed,
     )
 
     evalenv = make_vec_env(
         make_single,
         n_envs=1,
+        seed=seed,
     )
 
     eval_callback = EvalCallback(
@@ -196,6 +199,7 @@ def train(
             LoRAActorCriticPolicy,
             venv,
             policy_kwargs=lora_kwargs,
+            seed=seed,
             **ppo_kwargs,
         )
     else:
@@ -211,6 +215,8 @@ def train(
             model.batch_size = model_info.batch_size
             model.use_sde = model_info.use_sde
             model.ent_coef = model_info.ent_coef
+            if hasattr(model, "set_random_seed"):
+                model.set_random_seed(seed)
             buffer_cls = model.rollout_buffer_class or type(model.rollout_buffer)
             model.rollout_buffer = buffer_cls(
                 model.n_steps,
@@ -232,6 +238,7 @@ def train(
                 model_info.policy,
                 venv,
                 policy_kwargs=dict(model_info.policy_kwargs),
+                seed=seed,
                 **ppo_kwargs,
             )
 
