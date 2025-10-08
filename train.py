@@ -286,4 +286,5 @@ def train(
                 run_folder=run_folder,
                 model=model,
                 mt1_name=training_info.mt1_name,
+                render_best=True,
             )

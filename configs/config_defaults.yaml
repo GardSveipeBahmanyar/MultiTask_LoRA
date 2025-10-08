@@ -29,7 +29,7 @@ model:
   ent_coef: 0.0
 
 training:
-  mt1_name: pick-place-v3
+  mt1_name: drawer-open-v3
   run_name: null
   model_folder: models
   timesteps: 1e5

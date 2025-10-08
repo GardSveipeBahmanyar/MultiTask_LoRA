@@ -185,6 +185,7 @@ def log_model(
     path: str | None = None,
     model: PPO | None = None,
     mt1_name: str | None = None,
+    render_best: bool = False,
 ):
     """
     Save and log the current model and run artifacts to MLflow.
@@ -204,6 +205,11 @@ def log_model(
     mt1_name : str | None
         Optional MT1 task name required for GIF rendering.
     """
+    if render_best and mt1_name:
+        best_model_path = Path(run_folder) / "best_model.zip"
+        if best_model_path.exists():
+            best_model = PPO.load(str(best_model_path))
+            render_gif(mt1_name, best_model, str(best_model_path.with_suffix(".gif")))
     if model and path and mt1_name:
         model.save(path)
         render_gif(mt1_name, model, path + ".gif")
