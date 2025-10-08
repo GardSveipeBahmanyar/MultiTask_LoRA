@@ -16,6 +16,7 @@ from stable_baselines3.common.callbacks import (
     EvalCallback,
 )
 from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.vec_env import VecNormalize
 from LoRA import LoRAActorCriticPolicy
 from mlflow_setup import (
     MLflowCallback,
@@ -121,11 +122,30 @@ def train(
         seed=seed,
     )
 
+    use_vec_normalize = training_info.vec_normalize
+    if use_vec_normalize:
+        venv = VecNormalize(
+            venv,
+            norm_obs=True,
+            norm_reward=True,
+            gamma=model_info.gamma,
+        )
+
     evalenv = make_vec_env(
         make_single,
         n_envs=1,
         seed=seed,
     )
+    if use_vec_normalize:
+        evalenv = VecNormalize(
+            evalenv,
+            norm_obs=True,
+            norm_reward=True,
+            gamma=model_info.gamma,
+            training=False,
+        )
+        evalenv.obs_rms = venv.obs_rms
+        evalenv.ret_rms = venv.ret_rms
 
     eval_callback = EvalCallback(
         evalenv,
@@ -251,6 +271,7 @@ def train(
                 model_info.policy,
                 venv,
                 policy_kwargs=dict(model_info.policy_kwargs),
+                target_kl=0.02,
                 seed=seed,
                 **ppo_kwargs,
             )

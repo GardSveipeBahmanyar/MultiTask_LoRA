@@ -25,11 +25,11 @@ model:
   n_threads: 8 
   n_steps: 8192
   batch_size: 256
-  learning_rate: 0.0003
-  repeat_steps: 2
+  learning_rate: 0.0001
+  repeat_steps: 1
   use_sde: false
   ent_coef: 0.001
-  clip_range: 0.2
+  clip_range: 0.1
   gae_lambda: 0.95
   gamma: 0.99
   vf_coef: 0.5
@@ -43,3 +43,4 @@ training:
   run_id: null
   use_lora: false
   seed: 42
+  vec_normalize: true

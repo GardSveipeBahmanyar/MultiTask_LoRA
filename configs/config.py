@@ -124,6 +124,7 @@ class TrainingInfo(BaseModel):
     lora: Optional[LoraInfo] = Field(default_factory=LoraInfo)
     use_lora: bool = Field(default=_TRAINING_DEFAULTS["use_lora"])
     seed: int = Field(default=_TRAINING_DEFAULTS["seed"])
+    vec_normalize: bool = Field(default=_TRAINING_DEFAULTS["vec_normalize"])
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:
