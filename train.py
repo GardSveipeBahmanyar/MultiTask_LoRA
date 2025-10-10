@@ -124,12 +124,7 @@ def train(
 
     use_vec_normalize = training_info.vec_normalize
     if use_vec_normalize:
-        venv = VecNormalize(
-            venv,
-            norm_obs=True,
-            norm_reward=True,
-            gamma=model_info.gamma,
-        )
+        venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0)
 
     evalenv = make_vec_env(
         make_single,
