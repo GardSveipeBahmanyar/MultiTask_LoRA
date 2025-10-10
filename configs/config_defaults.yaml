@@ -24,7 +24,7 @@ model:
   device: cpu
   learning_rate: 5e-4
   n_steps: 5000
-  batch_size: 32
+  batch_size: 40
   n_epochs: 256
   gamma: 0.99
   gae_lambda: 0.95

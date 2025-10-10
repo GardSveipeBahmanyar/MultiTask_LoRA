@@ -78,7 +78,7 @@ class ModelInfo(BaseModel):
     n_steps: int = Field(default=_MODEL_DEFAULTS["n_steps"], ge=1)
     n_epochs: int = Field(default=_MODEL_DEFAULTS["n_epochs"], ge=1)
     batch_size: int = Field(default=_MODEL_DEFAULTS["batch_size"], ge=1)
-    learning_rate: float = Field(default=_MODEL_DEFAULTS["learning_rate"], gt=0)
+    learning_rate: float = Field(default=float(_MODEL_DEFAULTS["learning_rate"]), gt=0)
     repeat_steps: int = Field(default=_MODEL_DEFAULTS["repeat_steps"])
     use_sde: bool = Field(default=_MODEL_DEFAULTS["use_sde"])
     ent_coef: float = Field(default=_MODEL_DEFAULTS["ent_coef"])
