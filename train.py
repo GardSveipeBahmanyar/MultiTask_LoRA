@@ -120,4 +120,4 @@ if __name__ == "__main__":
             print(f"Training complete. Model saved to: {path}")
         finally:
             os.makedirs(model_folder, exist_ok=True)
-            log_model(path, run_folder, model)
+            log_model(path=path, run_folder=run_folder, model=model, mt1_name=MT1_name)

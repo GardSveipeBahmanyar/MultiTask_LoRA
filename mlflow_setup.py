@@ -7,14 +7,12 @@ import mlflow
 from pathlib import Path
 from mlflow.tracking import MlflowClient
 import pandas as pd
-from stable_baselines3 import PPO
+from stable_baselines3 import SAC
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import VecEnv
 from stable_baselines3.common.evaluation import evaluate_policy
 import gymnasium as gym
 import yaml
-
-from render_gif import render_gif
 
 
 def _stringify(value: Any) -> Any:
@@ -183,7 +181,7 @@ def get_rewards_and_timesteps(
 def log_model(
     run_folder: str,
     path: str | None = None,
-    model: PPO | None = None,
+    model: SAC | None = None,
     mt1_name: str | None = None,
     render: bool = False,
 ):
@@ -205,14 +203,8 @@ def log_model(
     mt1_name : str | None
         Optional MT1 task name required for GIF rendering.
     """
-    if render and mt1_name:
-        best_model_path = Path(run_folder) / "best_model.zip"
-        if best_model_path.exists():
-            best_model = PPO.load(str(best_model_path))
-            render_gif(mt1_name, best_model, str(best_model_path.with_suffix(".gif")))
-    if render and model and path and mt1_name:
+    if model and path and mt1_name:
         model.save(path)
-        render_gif(mt1_name, model, path + ".gif")
     mlflow.log_artifacts(run_folder)
     if model:
         mlflow.log_metric("timesteps", model.num_timesteps)
@@ -242,7 +234,7 @@ def first_match(strings: list[str], substring: str) -> str | None:
 
 def load_model(
     run_id: str, use_best: bool, env: gym.Env | VecEnv | None = None
-) -> tuple[PPO, str]:
+) -> tuple[SAC, str]:
     """
     Download artifacts for an MLflow run and load a PPO checkpoint.
 
@@ -327,7 +319,7 @@ def load_model(
 
     print(f"using {artifact_path + artifact}")
     if env:
-        model = PPO.load(artifact_path + artifact, env=env)
+        model = SAC.load(artifact_path + artifact, env=env)
     else:
-        model = PPO.load(artifact_path + artifact)
+        model = SAC.load(artifact_path + artifact)
     return model, mt1_name
