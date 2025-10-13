@@ -3,10 +3,8 @@ import gymnasium as gym
 import metaworld  # noqa: F401
 import torch as th
 import mlflow
-from stable_baselines3 import PPO
+from stable_baselines3 import SAC
 from stable_baselines3.common.env_util import make_vec_env
-from stable_baselines3.common.vec_env import SubprocVecEnv
-from stable_baselines3.common.policies import ActorCriticPolicy
 from stable_baselines3.common.callbacks import (
     EvalCallback,
     ProgressBarCallback,
@@ -26,11 +24,10 @@ import torch
 
 model_folder = "models/"
 parser = argparse.ArgumentParser()
-parser.add_argument("--mt1_name", type=str, default="lever-pull-v3")
-parser.add_argument("--timesteps", type=float, default=1e6)
+parser.add_argument("--mt1_name", type=str, default="pick-place-v3")
+parser.add_argument("--timesteps", type=float, default=1e7)
 parser.add_argument("--n_envs", type=int, default=1)
-parser.add_argument("--nthreads", type=int, default=1)
-parser.add_argument("--n_steps", type=int, default=2048)
+parser.add_argument("--nthreads", type=int, default=4)
 parser.add_argument("--seed", type=int, default=12)
 parser.add_argument("--run_name", type=str, default="")
 args = parser.parse_args()
@@ -38,7 +35,6 @@ MT1_name = args.mt1_name
 timesteps = int(args.timesteps)
 n_envs = args.n_envs
 
-n_steps = args.n_steps
 nthreads = args.nthreads
 seed = args.seed
 run_name = (
@@ -59,9 +55,9 @@ def make_single():
 
 if __name__ == "__main__":
     run_folder = os.path.join(model_folder, run_name)
-    venv = make_vec_env(make_single, n_envs=nthreads, vec_env_cls=SubprocVecEnv)
+    venv = make_vec_env(make_single, n_envs=nthreads)
 
-    evalenv = make_single()
+    evalenv = make_vec_env(make_single, n_envs=1)
     eval_callback = EvalCallback(
         evalenv,
         best_model_save_path=run_folder,
@@ -76,18 +72,26 @@ if __name__ == "__main__":
 
     policy_kwargs = dict(
         activation_fn=th.nn.ReLU,
-        net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
+        net_arch=dict(pi=[256, 256], qf=[256, 256]),
     )
 
-    model = PPO(
-        # "MlpPolicy",
-        ActorCriticPolicy,
+    sac_hyperparams = dict(
+        batch_size=500,  # Meta-World SAC: batch size per gradient step
+        learning_rate=3e-4,  # Shared actor/critic LR in SB3 matches 3e-4 from paper
+        gamma=0.99,
+        tau=5e-3,
+        train_freq=500,  # Collect 500 environment steps before each update phase
+        gradient_steps=500,
+        ent_coef="auto",  # Automatic entropy tuning
+    )
+
+    model = SAC(
+        "MlpPolicy",
         venv,
         policy_kwargs=policy_kwargs,
         device="cpu",
         verbose=1,
-        # tensorboard_log="log",
-        n_steps=n_steps // nthreads,
+        **sac_hyperparams,
     )
     with mlflow.start_run(run_name=MT1_name):
         path = ""
