@@ -78,6 +78,7 @@ def _collect_ppo_kwargs(model_info: ModelInfo) -> dict[str, Any]:
         "vf_coef": model_info.vf_coef,
         "max_grad_norm": model_info.max_grad_norm,
         "n_epochs": model_info.n_epochs,
+        "normalize_advantage": model_info.normalize_advantage,
     }
 
 

@@ -1,8 +1,0 @@
-model:
-  policy_kwargs:
-    net_arch:
-      pi: [256, 256, 256]
-      vf: [256, 256, 256]
-  learning_rate: 3e-4
-  batch_size: 256
-  n_threads: 8

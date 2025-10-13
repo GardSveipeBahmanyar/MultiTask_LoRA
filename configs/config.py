@@ -6,6 +6,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Optional
 
+import secrets
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import yaml
@@ -87,6 +89,7 @@ class ModelInfo(BaseModel):
     gamma: float = Field(default=_MODEL_DEFAULTS["gamma"], gt=0)
     vf_coef: float = Field(default=_MODEL_DEFAULTS["vf_coef"], ge=0)
     max_grad_norm: float = Field(default=_MODEL_DEFAULTS["max_grad_norm"], gt=0)
+    normalize_advantage: bool = Field(default=_MODEL_DEFAULTS["normalize_advantage"])
 
     @model_validator(mode="after")
     def _nullify_ent_coef_for_sde(self) -> ModelInfo:
@@ -118,7 +121,7 @@ class TrainingInfo(BaseModel):
     mt1_name: str = _TRAINING_DEFAULTS["mt1_name"]
     run_name: Optional[str] = _TRAINING_DEFAULTS["run_name"]
     model_folder: str = _TRAINING_DEFAULTS["model_folder"]
-    timesteps: int | float | str = Field(default=_TRAINING_DEFAULTS["timesteps"], gt=0)
+    timesteps: int | float | str = Field(default=_TRAINING_DEFAULTS["timesteps"])
     run_id: Optional[str] = Field(default=_TRAINING_DEFAULTS["run_id"])
     callback: CalbackInfo = Field(default_factory=CalbackInfo)
     model: ModelInfo = Field(default_factory=ModelInfo)
@@ -157,4 +160,10 @@ class TrainingInfo(BaseModel):
     def _disable_lora(self) -> TrainingInfo:
         if not self.use_lora:
             object.__setattr__(self, "lora", None)
+        return self
+
+    @model_validator(mode="after")
+    def _assign_random_seed(self) -> TrainingInfo:
+        if self.seed == -1:
+            object.__setattr__(self, "seed", secrets.randbits(32))
         return self

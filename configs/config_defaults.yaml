@@ -15,28 +15,29 @@ lora:
 model:
   policy: MlpPolicy
   policy_kwargs:
-    activation_fn: torch.nn.Tanh
+    activation_fn: torch.nn.ReLU
     net_arch:
-      pi: [128, 128]
-      vf: [128, 128]
-    ortho_init: True
+      pi: [400, 400, 400]
+      vf: [400, 400, 400]
   device: cpu
-  learning_rate: 5e-4
-  n_steps: 5000
-  batch_size: 40
-  n_epochs: 256
+  learning_rate: 3e-4
+  n_steps: 8192
+  batch_size: 64
+  n_epochs: 10
   gamma: 0.99
   gae_lambda: 0.95
-  clip_range: 0.2
+  n_threads: 4
   ent_coef: 0.0
   vf_coef: 0.5
   max_grad_norm: 0.5
-  verbose: 0
-  n_threads: 4
-  repeat_steps: 1
   use_sde: false
+  normalize_advantage: true
+  clip_range: 0.2
+  verbose: 0
+  repeat_steps: 1
 
 
+  
 training:
   mt1_name: pick-place-v3
   run_name: null
@@ -44,6 +45,6 @@ training:
   timesteps: 2e7 
   run_id: null
   use_lora: false
-  seed: 42
-  vec_normalize: true
+  seed: -1
+  vec_normalize: false
   render: false
