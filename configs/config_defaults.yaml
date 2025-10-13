@@ -19,7 +19,6 @@ model:
     net_arch:
       pi: [128, 128]
       vf: [128, 128]
-    log_std_init: 0.0
     ortho_init: True
   device: cpu
   learning_rate: 5e-4
@@ -47,3 +46,4 @@ training:
   use_lora: false
   seed: 42
   vec_normalize: true
+  render: false

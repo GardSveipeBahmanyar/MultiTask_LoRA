@@ -77,6 +77,7 @@ def _collect_ppo_kwargs(model_info: ModelInfo) -> dict[str, Any]:
         "gamma": model_info.gamma,
         "vf_coef": model_info.vf_coef,
         "max_grad_norm": model_info.max_grad_norm,
+        "n_epochs": model_info.n_epochs,
     }
 
 
@@ -100,10 +101,6 @@ def train(
     model_info = training_info.model
     ppo_kwargs = _collect_ppo_kwargs(model_info)
     seed = training_info.seed
-
-    thread_env_value = str(model_info.n_threads)
-    os.environ["OMP_NUM_THREADS"] = thread_env_value
-    os.environ["MKL_NUM_THREADS"] = thread_env_value
 
     callback_freq = max(256, callback_info.calback_freq // model_info.n_threads)
 
@@ -165,7 +162,7 @@ def train(
             mt1_name=training_info.mt1_name,
             save_path=os.path.join(run_folder, training_info.mt1_name) + ".gif",
             n_steps=callback_info.success_multiplier * callback_freq,
-            enabled=not callback_info.render_end_only,
+            enabled=(not callback_info.render_end_only) and training_info.render,
             verbose=model_info.verbose,
         ),
         eval_callback,
@@ -266,7 +263,6 @@ def train(
                 model_info.policy,
                 venv,
                 policy_kwargs=dict(model_info.policy_kwargs),
-                target_kl=0.02,
                 seed=seed,
                 **ppo_kwargs,
             )
@@ -315,5 +311,5 @@ def train(
                 run_folder=run_folder,
                 model=model,
                 mt1_name=training_info.mt1_name,
-                render_best=True,
+                render=training_info.render,
             )
