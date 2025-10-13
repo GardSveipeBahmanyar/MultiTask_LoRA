@@ -69,7 +69,15 @@ if __name__ == "__main__":
         render=False,
     )
     progress_callback = ProgressBarCallback()
-    callback = CallbackList([eval_callback, progress_callback, MLflowCallback()])
+    callback = CallbackList(
+        [
+            eval_callback,
+            progress_callback,
+            MLflowCallback(
+                run_path=run_folder, log_every=5000, eval_env=evalenv, n_eval_episodes=5
+            ),
+        ]
+    )
 
     policy_kwargs = dict(
         activation_fn=th.nn.ReLU,
@@ -92,7 +100,7 @@ if __name__ == "__main__":
         policy_kwargs=policy_kwargs,
         device="cpu",
         verbose=1,
-        **sac_hyperparams,
+        **sac_hyperparams,  # type: ignore
     )
     with mlflow.start_run(run_name=MT1_name):
         path = ""
