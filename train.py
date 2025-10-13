@@ -5,6 +5,7 @@ import torch as th
 import mlflow
 from stable_baselines3 import SAC
 from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.vec_env import SubprocVecEnv
 from stable_baselines3.common.callbacks import (
     EvalCallback,
     ProgressBarCallback,
@@ -55,7 +56,7 @@ def make_single():
 
 if __name__ == "__main__":
     run_folder = os.path.join(model_folder, run_name)
-    venv = make_vec_env(make_single, n_envs=nthreads)
+    venv = make_vec_env(make_single, n_envs=nthreads, vec_env_cls=SubprocVecEnv)
 
     evalenv = make_vec_env(make_single, n_envs=1)
     eval_callback = EvalCallback(
