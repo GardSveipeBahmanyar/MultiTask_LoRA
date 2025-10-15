@@ -3,65 +3,25 @@ import warnings
 from datetime import datetime
 from typing import Any, Optional
 
-import queue as queue_lib
 
 import gymnasium as gym
 import metaworld  # noqa: F401
 import mlflow
 from stable_baselines3 import PPO
 from stable_baselines3.common.base_class import BaseAlgorithm
-from stable_baselines3.common.callbacks import (
-    BaseCallback,
-    CallbackList,
-    EvalCallback,
-)
+from stable_baselines3.common.vec_env import VecEnv
+
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import VecNormalize
 from LoRA import LoRAActorCriticPolicy
+from callbacks import get_callbacks
 from mlflow_setup import (
-    MLflowCallback,
     dump_info,
     load_model,
     log_model,
     log_params,
 )
-from render_gif import RenderGifCallback
-from success_calback import SuccessEntropyCallback
 from configs.config import ModelInfo, TrainingInfo
-from live_plot import LiveRewardPlotCallback
-
-
-class _ProgressCallback(BaseCallback):
-    def __init__(
-        self,
-        queue: Any,
-        run_id: str,
-        total_timesteps: int,
-    ) -> None:
-        super().__init__()
-        self._queue = queue
-        self._run_id = run_id
-        self._total_timesteps = total_timesteps
-        self._last_emitted = 0
-        self._interval = max(1, total_timesteps // 200)
-
-    def _notify(self, kind: str, value: int | None = None) -> None:
-        try:
-            self._queue.put((self._run_id, kind, value), block=False)
-        except queue_lib.Full:  # pragma: no cover - safety net
-            pass
-
-    def _on_training_start(self) -> None:
-        self._notify("start", self._total_timesteps)
-
-    def _on_step(self) -> bool:
-        if self.num_timesteps - self._last_emitted >= self._interval:
-            self._notify("update", self.num_timesteps)
-            self._last_emitted = self.num_timesteps
-        return True
-
-    def _on_training_end(self) -> None:
-        self._notify("update", self.num_timesteps)
 
 
 def _collect_ppo_kwargs(model_info: ModelInfo) -> dict[str, Any]:
@@ -90,38 +50,25 @@ warnings.filterwarnings("ignore", message=".*Box observation space.*")
 warnings.filterwarnings("ignore", message=".*not within the observation space.*")
 
 
-def train(
-    info: Optional[TrainingInfo] = None,
-    *,
-    progress_queue: Any | None = None,
-    progress_id: str | None = None,
-) -> None:
-    training_info = info or TrainingInfo()
-    total_timesteps = int(training_info.timesteps)
-    lora_info = training_info.lora
-    callback_info = training_info.callback
-    model_info = training_info.model
-    ppo_kwargs = _collect_ppo_kwargs(model_info)
-    seed = training_info.seed
-
-    callback_freq = max(256, callback_info.calback_freq // model_info.n_threads)
-
-    run_folder = os.path.join(training_info.model_folder, training_info.run_name)  # type: ignore
-
+def get_envs(
+    mt1_name: str,
+    n_threads: int,
+    seed: int | None = None,
+    use_vec_normalize: bool = False,
+) -> tuple[VecEnv, VecEnv]:
     def make_single():
         env = gym.make(
             "Meta-World/MT1",
-            env_name=training_info.mt1_name,
+            env_name=mt1_name,
         )
         return env
 
     venv = make_vec_env(
         make_single,
-        n_envs=model_info.n_threads,
+        n_envs=n_threads,
         seed=seed,
     )
 
-    use_vec_normalize = training_info.vec_normalize
     if use_vec_normalize:
         venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0)
 
@@ -135,69 +82,38 @@ def train(
             evalenv,
             norm_obs=True,
             norm_reward=True,
-            gamma=model_info.gamma,
             training=False,
         )
-        evalenv.obs_rms = venv.obs_rms
-        evalenv.ret_rms = venv.ret_rms
+        evalenv.obs_rms = venv.obs_rms  # type: ignore
+        evalenv.ret_rms = venv.ret_rms  # type: ignore
 
-    eval_callback = EvalCallback(
-        evalenv,
-        best_model_save_path=run_folder,
-        log_path=run_folder,
-        eval_freq=callback_freq,
-        n_eval_episodes=callback_info.n_eval_episodes,
-        deterministic=True,
-        render=False,
-        verbose=model_info.verbose,
+    return venv, evalenv  # type: ignore
+
+
+def train(
+    info: Optional[TrainingInfo] = None,
+    *,
+    progress_queue: Any | None = None,
+    progress_id: str | None = None,
+) -> None:
+    training_info = info or TrainingInfo()
+    lora_info = training_info.lora
+    callback_info = training_info.callback
+    model_info = training_info.model
+    ppo_kwargs = _collect_ppo_kwargs(model_info)
+    callback_info.callback_freq = max(
+        256, callback_info.callback_freq // model_info.n_threads
     )
-    success_callback = SuccessEntropyCallback(
-        eval_env=evalenv,
-        n_eval_episodes=callback_info.success_eval_episodes,
-        eval_freq=callback_freq * callback_info.success_multiplier,
-        success_threshold=callback_info.success_threshold,
-        verbose=model_info.verbose,
-        deterministic=True,
+
+    venv, evalenv = get_envs(
+        training_info.mt1_name,
+        n_threads=model_info.n_threads,
+        seed=training_info.seed,
+        use_vec_normalize=training_info.vec_normalize,
     )
-    callbacks = [
-        RenderGifCallback(
-            mt1_name=training_info.mt1_name,
-            save_path=os.path.join(run_folder, training_info.mt1_name) + ".gif",
-            n_steps=callback_info.success_multiplier * callback_freq,
-            enabled=(not callback_info.render_end_only) and training_info.render,
-            verbose=model_info.verbose,
-        ),
-        eval_callback,
-        success_callback,
-    ]
-
-    live_plot_callback: LiveRewardPlotCallback | None = None
-    if getattr(callback_info, "live_reward_plot", False):
-        live_plot_callback = LiveRewardPlotCallback()
-        callbacks.append(live_plot_callback)
-
-    mlflow_callback = MLflowCallback(
-        run_path=run_folder,
-        log_every=max(1, callback_freq * callback_info.mlflow_multiplier),
-        eval_env=evalenv,
-        n_eval_episodes=callback_info.n_eval_episodes,
-        reward_hook=live_plot_callback.push_reward if live_plot_callback else None,
+    callback = get_callbacks(
+        training_info, callback_info, evalenv, progress_queue, progress_id
     )
-    callbacks.append(mlflow_callback)
-
-    progress_identifier = (
-        progress_id or training_info.run_name or training_info.mt1_name
-    )
-    if progress_queue is not None and progress_identifier is not None:
-        callbacks.append(
-            _ProgressCallback(
-                progress_queue,
-                progress_identifier,
-                total_timesteps=total_timesteps,
-            )
-        )
-
-    callback = CallbackList(callbacks)
 
     model: BaseAlgorithm
 
@@ -227,7 +143,7 @@ def train(
             LoRAActorCriticPolicy,
             venv,
             policy_kwargs=lora_kwargs,
-            seed=seed,
+            seed=training_info.seed,
             **ppo_kwargs,
         )
     else:
@@ -236,8 +152,9 @@ def train(
                 run_id=training_info.run_id, use_best=training_info.use_best, env=venv
             )
             model.set_env(venv)
+            model.ent_coef = model_info.ent_coef
             if hasattr(model, "set_random_seed"):
-                model.set_random_seed(seed)
+                model.set_random_seed(training_info.seed)
             if model_info.verbose:
                 print(
                     "Further training a model trained for the task "
@@ -249,11 +166,11 @@ def train(
                 model_info.policy,
                 venv,
                 policy_kwargs=dict(model_info.policy_kwargs),
-                seed=seed,
+                seed=training_info.seed,
                 **ppo_kwargs,
             )
 
-    os.makedirs(run_folder, exist_ok=True)
+    os.makedirs(training_info.run_folder, exist_ok=True)  # type: ignore
     parent_run_id = os.environ.get("MLFLOW_BATCH_PARENT_RUN_ID")
     run_tags: dict[str, str] = {}
     if parent_run_id:
@@ -266,35 +183,38 @@ def train(
         run_kwargs["nested"] = True
 
     with mlflow.start_run(**run_kwargs):
-        info_dict = dump_info(training_info, run_folder)
+        info_dict = dump_info(training_info)
         log_params(info_dict)
         path = ""
         min_chunk_size = model.n_steps * venv.num_envs
-        if total_timesteps < min_chunk_size:
+        if training_info.timesteps < min_chunk_size:  # type: ignore
             raise ValueError(
                 "Total timesteps must be at least one full rollout across all environments; "
-                f"got {total_timesteps}, requires >= {min_chunk_size}."
+                f"got {training_info.timesteps}, requires >= {min_chunk_size}."
             )
         try:
             model.learn(
-                total_timesteps=total_timesteps,
+                total_timesteps=training_info.timesteps,  # type: ignore
                 log_interval=1,
                 callback=callback,
                 progress_bar=progress_queue is None,
             )
         except KeyboardInterrupt:
             ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-            path = os.path.join(run_folder, f"{training_info.mt1_name}_interrupt_{ts}")
+            path = os.path.join(
+                training_info.run_folder,  # type: ignore
+                f"{training_info.mt1_name}_interrupt_{ts}",  # type: ignore
+            )
             print(f"\nInterrupted by user. Model saved to: {path}")
         else:
-            path = os.path.join(run_folder, training_info.mt1_name)
+            path = os.path.join(training_info.run_folder, training_info.mt1_name)  # type: ignore
             if model.verbose:
                 print(f"Training complete. Model saved to: {path}")
         finally:
             os.makedirs(training_info.model_folder, exist_ok=True)
             log_model(
                 path=path,
-                run_folder=run_folder,
+                run_folder=training_info.run_folder,  # type: ignore
                 model=model,
                 mt1_name=training_info.mt1_name,
                 render=training_info.render,

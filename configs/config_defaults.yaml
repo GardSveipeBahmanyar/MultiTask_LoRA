@@ -6,9 +6,10 @@ callback:
   success_eval_episodes: 50
   render_end_only: true
   n_eval_episodes: 5
+  live_reward_plot: true
 
 lora:
-  lora_rank: 6
+  lora_rank: 8
   lora_alpha: null
   lora_dropout: 0.0
 
@@ -20,32 +21,33 @@ model:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
   device: cpu
-  learning_rate: 1e-4
+  learning_rate: 3e-4
   n_steps: 8192
   batch_size: 64
   n_epochs: 10
   gamma: 0.99
   gae_lambda: 0.95
   n_threads: 4
-  ent_coef: 0.0
+  ent_coef: 0.001
   vf_coef: 0.5
   max_grad_norm: 0.5
   use_sde: false
   normalize_advantage: true
   clip_range: 0.2
-  verbose: 0
+  verbose: 1
   repeat_steps: 1
 
 
   
 training:
-  mt1_name: pick-place-v3
+  mt1_name: hammer-v3
   run_name: null
+  run_folder: null
   model_folder: models
   timesteps: 2e7 
-  run_id: null
-  use_lora: false
+  run_id: 79ec8096e7da4ec093eca018200bb882
+  use_lora: true
   seed: -1
   vec_normalize: false
-  render: false
-  use_best: true
+  render: true
+  use_best: false

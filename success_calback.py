@@ -12,8 +12,8 @@ class SuccessEntropyCallback(BaseCallback):
         n_eval_episodes: int,
         eval_freq: int,
         success_threshold: float,
-        verbose: int,
         deterministic: bool,
+        verbose: int = 0,
     ) -> None:
         super().__init__(verbose)
         self.eval_env = eval_env
@@ -70,7 +70,9 @@ class SuccessEntropyCallback(BaseCallback):
                 action, _ = self.model.predict(obs, deterministic=self.deterministic)
                 step_out = self.eval_env.step(action)
                 if len(step_out) != 4:
-                    raise RuntimeError("Unexpected step output from evaluation environment")
+                    raise RuntimeError(
+                        "Unexpected step output from evaluation environment"
+                    )
                 obs, _, dones, infos = step_out
                 info = infos[0] if isinstance(infos, (list, tuple)) else infos
                 if "success" in info:

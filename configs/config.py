@@ -1,8 +1,8 @@
 from __future__ import annotations
-
 from copy import deepcopy
 from datetime import datetime
 from importlib import import_module
+import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -41,12 +41,12 @@ _MODEL_DEFAULTS = _DEFAULTS["model"]
 _TRAINING_DEFAULTS = _DEFAULTS["training"]
 
 
-class CalbackInfo(BaseModel):
+class CallbackInfo(BaseModel):
     """Callback-related configuration."""
 
     model_config = ConfigDict(validate_assignment=True)
 
-    calback_freq: int = Field(default=_CALLBACK_DEFAULTS["calback_freq"], ge=1)
+    callback_freq: int = Field(default=_CALLBACK_DEFAULTS["calback_freq"], ge=1)
     mlflow_multiplier: int = Field(default=_CALLBACK_DEFAULTS["mlflow_multiplier"])
     success_multiplier: int = Field(default=_CALLBACK_DEFAULTS["success_multiplier"])
     success_threshold: float = Field(default=_CALLBACK_DEFAULTS["success_threshold"])
@@ -55,6 +55,9 @@ class CalbackInfo(BaseModel):
     )
     render_end_only: bool = Field(default=_CALLBACK_DEFAULTS["render_end_only"])
     n_eval_episodes: int = Field(default=_CALLBACK_DEFAULTS["n_eval_episodes"], ge=1)
+    live_reward_plot: bool = Field(
+        default=_CALLBACK_DEFAULTS.get("live_reward_plot", False)
+    )
 
 
 class LoraInfo(BaseModel):
@@ -120,10 +123,11 @@ class TrainingInfo(BaseModel):
 
     mt1_name: str = _TRAINING_DEFAULTS["mt1_name"]
     run_name: Optional[str] = _TRAINING_DEFAULTS["run_name"]
+    run_folder: Optional[str] = None
     model_folder: str = _TRAINING_DEFAULTS["model_folder"]
     timesteps: int | float | str = Field(default=_TRAINING_DEFAULTS["timesteps"])
     run_id: Optional[str] = Field(default=_TRAINING_DEFAULTS["run_id"])
-    callback: CalbackInfo = Field(default_factory=CalbackInfo)
+    callback: CallbackInfo = Field(default_factory=CallbackInfo)
     model: ModelInfo = Field(default_factory=ModelInfo)
     lora: Optional[LoraInfo] = Field(default_factory=LoraInfo)
     use_lora: bool = Field(default=_TRAINING_DEFAULTS["use_lora"])
@@ -167,4 +171,13 @@ class TrainingInfo(BaseModel):
     def _assign_random_seed(self) -> TrainingInfo:
         if self.seed == -1:
             object.__setattr__(self, "seed", secrets.randbits(32))
+        return self
+
+    @model_validator(mode="after")
+    def _set_run_folder(self) -> TrainingInfo:
+        object.__setattr__(
+            self,
+            "run_folder",
+            os.path.join(self.model_folder, self.run_name),  # type: ignore
+        )
         return self

@@ -1,7 +1,7 @@
 from git import Repo
 import hashlib
 import json
-from typing import Any, Iterable, Mapping, Tuple
+from typing import Any, Iterable, Mapping, Tuple, Callable
 import numpy as np
 import mlflow
 from pathlib import Path
@@ -14,6 +14,7 @@ from stable_baselines3.common.evaluation import evaluate_policy
 import gymnasium as gym
 import yaml
 
+from configs.config import TrainingInfo
 from render_gif import render_gif
 
 
@@ -59,14 +60,14 @@ def _stringify_nested(value: Any) -> Any:
     return _stringify(value)
 
 
-def dump_info(info: Any, run_folder: str) -> dict[str, Any]:
+def dump_info(info: TrainingInfo) -> dict[str, Any]:
     if hasattr(info, "model_dump"):
         info_dict = info.model_dump(mode="python")
     elif isinstance(info, dict):
         info_dict = dict(info)
     else:
         raise TypeError("dump_info expects a model with model_dump() or a mapping.")
-    yaml_path = Path(run_folder) / "training_info.yaml"
+    yaml_path = Path(info.run_folder) / "training_info.yaml"  # type: ignore
     training_section = {
         key: value
         for key, value in info_dict.items()
@@ -99,6 +100,7 @@ class MLflowCallback(BaseCallback):
         run_path: str | None = None,
         eval_env=None,
         n_eval_episodes: int = 5,
+        reward_hook: Callable[[int, float], None] | None = None,
     ):
         """
         Parameters
@@ -111,12 +113,30 @@ class MLflowCallback(BaseCallback):
             Optional evaluation environment for periodic `evaluate_policy` calls.
         n_eval_episodes : int, default 5
             Number of evaluation episodes per logging step.
+        reward_hook : Callable[[int, float], None] | None, default None
+            Optional callback invoked with (timestep, reward) whenever a new
+            mean reward is computed.
         """
         super().__init__()
         self.log_every = log_every
         self.run_path = run_path
         self.eval_env = eval_env
         self.n_eval_episodes = n_eval_episodes
+        self.reward_hook = reward_hook
+        self._eval_callback = None
+
+    def attach_eval_callback(self, eval_callback: Any) -> None:
+        """Store a reference to an EvalCallback to reuse its results."""
+        self._eval_callback = eval_callback
+
+    def _fetch_eval_reward(self) -> tuple[float | None, float | None]:
+        if self._eval_callback is None:
+            return (None, None)
+        mean_reward = getattr(self._eval_callback, "last_mean_reward", None)
+        if mean_reward is None:
+            return (None, None)
+        std_reward = getattr(self._eval_callback, "last_std_reward", None)
+        return float(mean_reward), float(std_reward) if std_reward is not None else None
 
     def _on_step(self) -> bool:
         """
@@ -128,23 +148,30 @@ class MLflowCallback(BaseCallback):
         bool
             True to continue training.
         """
-        if self.n_calls % self.log_every == 0:
-            if self.eval_env is not None:
-                rewards, lengths = evaluate_policy(
-                    self.model,
-                    self.eval_env,
-                    n_eval_episodes=self.n_eval_episodes,
-                    deterministic=True,
-                    render=False,
-                    return_episode_rewards=True,
-                    warn=False,
-                )
-                mlflow.log_metric(
-                    "reward", float(np.mean(rewards)), step=self.num_timesteps
-                )
+        if self.log_every <= 0:
+            return True
 
-            if self.run_path:
-                log_model(self.run_path)
+        if self.n_calls % self.log_every != 0:
+            return True
+
+        mean_reward, std_reward = self._fetch_eval_reward()
+
+        if mean_reward is not None:
+            mlflow.log_metric("reward", mean_reward, step=self.num_timesteps)
+            if std_reward is not None:
+                mlflow.log_metric("reward_std", std_reward, step=self.num_timesteps)
+            if self.reward_hook is not None:
+                self.reward_hook(self.num_timesteps, mean_reward)
+        return True
+
+
+class SaveBestModelCallback(BaseCallback):
+    def __init__(self, run_path: str, verbose: int = 0):
+        super().__init__(verbose)
+        self.run_path = run_path
+
+    def _on_step(self) -> bool:
+        log_model(self.run_path)
         return True
 
 
