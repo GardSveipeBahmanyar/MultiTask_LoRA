@@ -20,6 +20,28 @@ from train import train
 
 
 BATCH_DIR = Path(__file__).resolve().parent / "configs" / "batch"
+BATCH_RUN_VERSION = "2025-10-15-serial"
+
+
+def _get_mp_context() -> Any:
+    """Select multiprocessing start method.
+
+    Defaults to 'spawn' (safe). Set BATCH_RUN_MP_CTX=fork to inherit code state on Linux
+    so workers don't re-import modules from the filesystem after a branch switch.
+    """
+    method = os.environ.get("BATCH_RUN_MP_CTX")
+    if method:
+        try:
+            return mp.get_context(method)
+        except ValueError:
+            pass
+    # Prefer fork on Linux to inherit code state; else spawn
+    if sys.platform.startswith("linux"):
+        try:
+            return mp.get_context("fork")
+        except ValueError:
+            return mp.get_context("spawn")
+    return mp.get_context("spawn")
 
 
 def _iter_config_paths(directory: Path) -> Iterable[Path]:
@@ -75,6 +97,9 @@ def _worker_entry(config_payload: Any, progress_id: str, queue: mp.Queue) -> Non
     This makes pending runs robust across code updates and branch switches.
     """
     try:
+        # Minimal debug to confirm version and payload type when troubleshooting
+        if os.environ.get("BATCH_RUN_DEBUG") == "1":
+            print(f"[worker] ver={BATCH_RUN_VERSION} type={type(config_payload).__name__} id={progress_id}")
         if isinstance(config_payload, (str, os.PathLike)):
             training_info = _load_training_info(Path(config_payload))
         elif isinstance(config_payload, dict):
@@ -200,7 +225,8 @@ def main() -> None:
                 f"Starting {total_runs} training runs with up to {max_workers} in parallel..."
             )
 
-            ctx = mp.get_context("spawn")
+            ctx = _get_mp_context()
+            print(f"Using multiprocessing context: {ctx.get_start_method()}")
             event_queue: mp.Queue[tuple[str, str, int | None]] = ctx.Queue()
 
             # Use relaxed typing here because spawn context may return a SpawnProcess subtype.
