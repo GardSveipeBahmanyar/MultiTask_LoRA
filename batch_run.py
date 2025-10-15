@@ -45,18 +45,20 @@ def _load_training_info(config_path: Path) -> TrainingInfo:
 
 
 def _load_training_info_from_serialized(raw: dict[str, Any]) -> TrainingInfo:
-    training_block = raw.get("training") if isinstance(raw, dict) else None
+    """Rebuild TrainingInfo from a dict structured like training_info.yaml."""
+    if not isinstance(raw, dict):
+        raise TypeError("Serialized training info must be a dict")
+    training_block = raw.get("training")
     if isinstance(training_block, dict):
         data = {k: v for k, v in raw.items() if k != "training"}
         data.update(training_block)
-    elif isinstance(raw, dict):
-        data = raw
     else:
-        raise TypeError("Serialized training info must be a dict")
+        data = raw
     return TrainingInfo(**data)
 
 
 def _serialize_training_info(info: TrainingInfo) -> dict[str, Any]:
+    """Serialize TrainingInfo into the same sections we save to YAML."""
     d = info.model_dump(mode="python")
     training_section = {k: v for k, v in d.items() if k not in {"callback", "model", "lora"}}
     return {
