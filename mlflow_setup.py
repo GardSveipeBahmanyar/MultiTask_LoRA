@@ -210,9 +210,10 @@ def log_model(
         if best_model_path.exists():
             best_model = PPO.load(str(best_model_path))
             render_gif(mt1_name, best_model, str(best_model_path.with_suffix(".gif")))
-    if model and render and path and mt1_name:
+    if model and path and mt1_name:
         model.save(path)
-        render_gif(mt1_name, model, path + ".gif")
+        if render:
+            render_gif(mt1_name, model, path + ".gif")
     mlflow.log_artifacts(run_folder)
     if model:
         mlflow.log_metric("timesteps", model.num_timesteps)
