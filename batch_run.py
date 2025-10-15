@@ -56,6 +56,17 @@ def _load_training_info_from_serialized(raw: dict[str, Any]) -> TrainingInfo:
     return TrainingInfo(**data)
 
 
+def _serialize_training_info(info: TrainingInfo) -> dict[str, Any]:
+    d = info.model_dump(mode="python")
+    training_section = {k: v for k, v in d.items() if k not in {"callback", "model", "lora"}}
+    return {
+        "callback": d.get("callback"),
+        "lora": d.get("lora"),
+        "model": d.get("model"),
+        "training": training_section,
+    }
+
+
 def _worker_entry(config_payload: Any, progress_id: str, queue: mp.Queue) -> None:
     """Worker entry that accepts either a path string or a serialized dict.
 
@@ -221,9 +232,10 @@ def main() -> None:
                         )
                         bars[progress_id] = bar
 
+                        serialized = _serialize_training_info(info)
                         process = ctx.Process(
                             target=_worker_entry,
-                            args=(str(config_path), progress_id, event_queue),
+                            args=(serialized, progress_id, event_queue),
                             daemon=True,
                         )
                         process.start()
