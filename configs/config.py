@@ -93,6 +93,35 @@ class ModelInfo(BaseModel):
         object.__setattr__(self, "n_steps", adjusted_steps)
         return self
 
+    @model_validator(mode="after")
+    def _resolve_and_merge_policy_kwargs(self) -> ModelInfo:
+        """Ensure policy_kwargs is fully specified and types are resolved.
+
+        - If activation_fn is provided as a string (e.g., "torch.nn.ReLU"),
+          resolve it to the actual class.
+        - Merge any missing keys from defaults (e.g., net_arch) without
+          overwriting explicitly provided values.
+        """
+        # Start from provided dictionary (could be empty) and avoid mutating in-place
+        provided: dict[str, Any] = dict(self.policy_kwargs or {})
+
+        # Resolve activation function if provided as a string
+        act = provided.get("activation_fn")
+        if isinstance(act, str):
+            try:
+                provided["activation_fn"] = _resolve_attr(act)
+            except Exception as exc:  # pragma: no cover - defensive
+                raise ValueError(f"Invalid activation_fn path: {act}") from exc
+
+        # Merge missing keys from defaults
+        defaults = _policy_kwargs_factory()
+        for key, value in defaults.items():
+            if key not in provided:
+                provided[key] = value
+
+        object.__setattr__(self, "policy_kwargs", provided)
+        return self
+
 
 class TrainingInfo(BaseModel):
     """Top-level training configuration."""

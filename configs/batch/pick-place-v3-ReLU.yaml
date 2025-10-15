@@ -1,0 +1,7 @@
+training:
+  mt1_name: pick-place-v3
+  run_name: pick-place-v3-ReLU
+
+model:
+  policy_kwargs:
+    activation_fn: torch.nn.ReLU
