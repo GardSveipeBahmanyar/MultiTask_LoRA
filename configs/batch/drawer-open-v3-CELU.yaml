@@ -1,7 +1,0 @@
-training:
-  mt1_name: drawer-open-v3
-  run_name: drawer-open-v3-CELU
-
-model:
-  policy_kwargs:
-    activation_fn: torch.nn.CELU
