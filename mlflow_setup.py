@@ -57,14 +57,6 @@ class MLflowCallback(BaseCallback):
         """
         if self.n_calls % self.log_every == 0:
 
-            trainable_params = sum(p.numel() for p in self.model.policy.parameters() if p.requires_grad)
-            
-            mlflow.log_metric(
-                "trainable_parameters", 
-                float(trainable_params), 
-                step=self.num_timesteps
-            )
-
             if self.eval_env is not None:
                 rewards, lengths = evaluate_policy(
                     self.model,

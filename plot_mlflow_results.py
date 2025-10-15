@@ -22,6 +22,10 @@ def get_runs_by_ids(run_ids):
 def extract_run_data(run):
     reward_metrics = client.get_metric_history(run.info.run_id, "reward")
     param_metrics = client.get_metric_history(run.info.run_id, "trainable_parameters")
+    ## extract if lora or not from tags, lorarank, hyperparams, timesteps trained, etc
+    is_lora = run.data.tags.get("lora", "false") == "true"
+    lora_rank = int(run.data.tags.get("lora_rank", 0))
+    hyperparams = run.data.tags.get("hyperparams", {})
     
     timesteps = [m.step for m in reward_metrics]
     rewards = [m.value for m in reward_metrics]
@@ -45,38 +49,23 @@ def plot_reward_vs_param_timesteps(run_ids):
         print("No valid runs found!")
         return
     
-    # Create figure with two subplots
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(20, 8))
+    # Create single figure
+    plt.figure(figsize=(12, 8))
     sns.set_style("whitegrid")
     
-    # Plot 1: Learning Efficiency (Reward vs Params*Timesteps)
     for run in runs:
         data = extract_run_data(run)
         x = data['timesteps'] * data['trainable_params']
         y = data['rewards']
         
         label = f"{data['run_name']} ({int(data['trainable_params']):,} params)"
-        sns.lineplot(x=x, y=y, label=label, ax=ax1)
+        sns.lineplot(x=x, y=y, label=label)
     
-    ax1.set_xlabel('Trainable Parameters × Timesteps')
-    ax1.set_ylabel('Reward')
-    ax1.set_title('Learning Efficiency')
-    ax1.set_xscale('log')
+    plt.xlabel('Trainable Parameters × Timesteps')
+    plt.ylabel('Reward')
+    plt.title('Learning Efficiency')
+    plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
     
-    # # Plot 2: Raw Learning Curves (Reward vs Timesteps)
-    # for run in runs:
-    #     data = extract_run_data(run)
-    #     x = data['timesteps']
-    #     y = data['rewards']
-        
-    #     label = f"{data['run_name']} ({int(data['trainable_params']):,} params)"
-    #     sns.lineplot(x=x, y=y, label=label, ax=ax2)
-    
-    # ax2.set_xlabel('Timesteps')
-    # ax2.set_ylabel('Reward')
-    # ax2.set_title('Learning Progress')
-    
-    plt.tight_layout()
     plt.savefig('model_comparison.png', bbox_inches='tight', dpi=300)
     plt.close()
 
