@@ -15,7 +15,7 @@ lora:
 model:
   policy: MlpPolicy
   policy_kwargs:
-    activation_fn: torch.nn.Tanh
+    activation_fn: torch.nn.ReLU
     net_arch:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
