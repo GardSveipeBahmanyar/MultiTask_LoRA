@@ -130,6 +130,7 @@ class TrainingInfo(BaseModel):
     seed: int = Field(default=_TRAINING_DEFAULTS["seed"])
     vec_normalize: bool = Field(default=_TRAINING_DEFAULTS["vec_normalize"])
     render: bool = Field(default=_TRAINING_DEFAULTS["render"])
+    use_best: bool = Field(default=_TRAINING_DEFAULTS["use_best"])
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:

@@ -48,3 +48,4 @@ training:
   seed: -1
   vec_normalize: false
   render: false
+  use_best: true

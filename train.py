@@ -197,7 +197,7 @@ def train(
             raise ValueError("LoRA fine-tuning requires an existing run_id.")
         pretrained_model, old_mt1_name = load_model(
             run_id=training_info.run_id,
-            use_best=False,
+            use_best=training_info.use_best,
             env=venv,
         )
         if model_info.verbose:
@@ -224,7 +224,7 @@ def train(
     else:
         if training_info.run_id:
             model, old_mt1_name = load_model(
-                run_id=training_info.run_id, use_best=False, env=venv
+                run_id=training_info.run_id, use_best=training_info.use_best, env=venv
             )
             model.set_env(venv)
             model.policy.to(model_info.device)
