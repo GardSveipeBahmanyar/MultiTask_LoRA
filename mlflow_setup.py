@@ -1,4 +1,5 @@
 from git import Repo
+import os
 import hashlib
 import json
 from typing import Any, Iterable, Mapping, Tuple
@@ -150,7 +151,20 @@ class MLflowCallback(BaseCallback):
 
 MLFLOW_URI = "http://158.39.48.155:8885"
 mlflow.set_tracking_uri(MLFLOW_URI)
-mlflow.set_experiment(Repo(".").active_branch.name)
+"""
+Experiment selection rules (in order):
+1) If MLFLOW_EXPERIMENT_NAME is set in the environment, use that for all processes.
+2) Otherwise, use the current git branch name.
+This prevents accidental creation of multiple experiments across threads.
+"""
+_pinned_experiment = os.environ.get("MLFLOW_EXPERIMENT_NAME")
+if _pinned_experiment:
+    mlflow.set_experiment(_pinned_experiment)
+else:
+    try:
+        mlflow.set_experiment(Repo(".").active_branch.name)
+    except Exception:
+        mlflow.set_experiment("default")
 client = mlflow.MlflowClient()
 
 

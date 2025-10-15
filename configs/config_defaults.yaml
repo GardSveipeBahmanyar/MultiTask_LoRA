@@ -15,15 +15,15 @@ lora:
 model:
   policy: MlpPolicy
   policy_kwargs:
-    activation_fn: torch.nn.ReLU
+    activation_fn: torch.nn.Tanh
     net_arch:
       pi: [256, 256, 256]
       vf: [256, 256, 256]
   device: cpu
   verbose: 0
   n_threads: 1
-  n_steps: 8192
-  batch_size: 512
+  n_steps: 4096
+  batch_size: 256
   repeat_steps: 1
   use_sde: false
   ent_coef: 0.0
@@ -32,7 +32,7 @@ training:
   mt1_name: drawer-open-v3
   run_name: null
   model_folder: models
-  timesteps: 2e5
+  timesteps: 4096
   run_id: null
   use_lora: false
   seed: 42

@@ -17,6 +17,7 @@ from tqdm import tqdm
 
 from configs.config import TrainingInfo
 from train import train
+from git import Repo
 
 
 BATCH_DIR = Path(__file__).resolve().parent / "configs" / "batch"
@@ -27,7 +28,9 @@ def _iter_config_paths(directory: Path) -> Iterable[Path]:
     for pattern in yaml_patterns:
         for path in sorted(directory.glob(pattern)):
             if path.is_file():
-                yield path
+                # Only consider new net-arch sweep files to avoid running legacy activation sweeps
+                if "-arch-" in path.stem:
+                    yield path
 
 
 def _load_training_info(config_path: Path) -> TrainingInfo:
@@ -44,10 +47,32 @@ def _load_training_info(config_path: Path) -> TrainingInfo:
     return TrainingInfo(**data)
 
 
-def _worker_entry(config_path_str: str, progress_id: str, queue: mp.Queue) -> None:
-    config_path = Path(config_path_str)
+def _load_training_info_from_serialized(raw: dict[str, Any]) -> TrainingInfo:
+    training_block = raw.get("training")
+    if isinstance(training_block, dict):
+        data = {k: v for k, v in raw.items() if k != "training"}
+        data.update(training_block)
+    else:
+        data = raw
+    return TrainingInfo(**data)
+
+
+def _serialize_training_info(info: TrainingInfo) -> dict[str, Any]:
+    # Flatten into the saved YAML structure for transparency
+    d = info.model_dump(mode="python")
+    training_section = {k: v for k, v in d.items() if k not in {"callback", "model", "lora"}}
+    return {
+        "callback": d.get("callback"),
+        "lora": d.get("lora"),
+        "model": d.get("model"),
+        "training": training_section,
+    }
+
+
+def _worker_entry(serialized: dict[str, Any], progress_id: str, queue: mp.Queue) -> None:
     try:
-        training_info = _load_training_info(config_path)
+        raw = dict(serialized)
+        training_info = _load_training_info_from_serialized(raw)
     except Exception as exc:  # pragma: no cover - defensive logging
         queue.put((progress_id, "error", str(exc)))
         return
@@ -90,6 +115,13 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    # Pin experiment for parent and children to the current git branch
+    try:
+        branch_name = Repo(".").active_branch.name
+    except Exception:
+        branch_name = os.environ.get("MLFLOW_EXPERIMENT_NAME", "default")
+    os.environ["MLFLOW_EXPERIMENT_NAME"] = branch_name
+    mlflow.set_experiment(branch_name)
     with mlflow.start_run(
         run_name=args.batch_run_name,
         nested=mlflow.active_run() is not None,
@@ -149,9 +181,7 @@ def main() -> None:
                     if state["remaining"] == 0:
                         continue
                     while state["remaining"] > 0 and len(batch) < max_workers:
-                        batch.append(
-                            (state["path"], state["info"], state["next_run_idx"])
-                        )
+                        batch.append((state["path"], state["info"], state["next_run_idx"]))
                         state["remaining"] -= 1
                         state["next_run_idx"] += 1
                     if len(batch) == max_workers:
@@ -190,6 +220,8 @@ def main() -> None:
                             if args.n_runs == 1
                             else f"{config_path.stem} (run {run_idx}/{args.n_runs})"
                         )
+                        # Serialize TrainingInfo now to decouple workers from filesystem
+                        serialized = _serialize_training_info(info)
                         bar = tqdm(
                             total=int(info.timesteps),
                             position=position,
@@ -201,7 +233,7 @@ def main() -> None:
 
                         process = ctx.Process(
                             target=_worker_entry,
-                            args=(str(config_path), progress_id, event_queue),
+                            args=(serialized, progress_id, event_queue),
                             daemon=True,
                         )
                         process.start()
