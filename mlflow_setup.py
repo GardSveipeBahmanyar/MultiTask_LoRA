@@ -323,7 +323,7 @@ def load_model(
         artifact = first_match(artifacts, "best")  # type: ignore
     else:
         artifact = first_match(artifacts, mt1_name)  # type: ignore
-    assert artifact
+    assert artifact, f"{artifact}, {artifacts}, use_best: {use_best}"
 
     print(f"using {artifact_path + artifact}")
     if env:
