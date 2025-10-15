@@ -28,6 +28,7 @@ from mlflow_setup import (
 from render_gif import RenderGifCallback
 from success_calback import SuccessEntropyCallback
 from configs.config import ModelInfo, TrainingInfo
+from live_plot import LiveRewardPlotCallback
 
 
 class _ProgressCallback(BaseCallback):
@@ -168,13 +169,21 @@ def train(
         ),
         eval_callback,
         success_callback,
-        MLflowCallback(
-            run_path=run_folder,
-            log_every=max(1, callback_freq * callback_info.mlflow_multiplier),
-            eval_env=evalenv,
-            n_eval_episodes=callback_info.n_eval_episodes,
-        ),
     ]
+
+    live_plot_callback: LiveRewardPlotCallback | None = None
+    if getattr(callback_info, "live_reward_plot", False):
+        live_plot_callback = LiveRewardPlotCallback()
+        callbacks.append(live_plot_callback)
+
+    mlflow_callback = MLflowCallback(
+        run_path=run_folder,
+        log_every=max(1, callback_freq * callback_info.mlflow_multiplier),
+        eval_env=evalenv,
+        n_eval_episodes=callback_info.n_eval_episodes,
+        reward_hook=live_plot_callback.push_reward if live_plot_callback else None,
+    )
+    callbacks.append(mlflow_callback)
 
     progress_identifier = (
         progress_id or training_info.run_name or training_info.mt1_name
@@ -227,37 +236,13 @@ def train(
                 run_id=training_info.run_id, use_best=training_info.use_best, env=venv
             )
             model.set_env(venv)
-            model.policy.to(model_info.device)
-            model.device = model.policy.device
-            model.verbose = model_info.verbose
-            model.n_steps = model_info.n_steps
-            model.batch_size = model_info.batch_size
-            model.learning_rate = model_info.learning_rate
-            model.use_sde = model_info.use_sde
-            model.ent_coef = model_info.ent_coef
-            model.clip_range = model_info.clip_range
-            model.gae_lambda = model_info.gae_lambda
-            model.gamma = model_info.gamma
-            model.vf_coef = model_info.vf_coef
-            model.max_grad_norm = model_info.max_grad_norm
-            model._setup_lr_schedule()
             if hasattr(model, "set_random_seed"):
                 model.set_random_seed(seed)
-            buffer_cls = model.rollout_buffer_class or type(model.rollout_buffer)
-            model.rollout_buffer = buffer_cls(
-                model.n_steps,
-                model.observation_space,
-                model.action_space,
-                device=model.device,
-                gamma=model.gamma,
-                gae_lambda=model.gae_lambda,
-                n_envs=model.n_envs,
-                **getattr(model, "rollout_buffer_kwargs", {}),
-            )
             if model_info.verbose:
                 print(
                     "Further training a model trained for the task "
-                    f"{old_mt1_name} for the new task {training_info.mt1_name}"
+                    f"{old_mt1_name} for the new task {training_info.mt1_name}\n"
+                    f"Please note that the config from this run_id wil be used:{training_info.run_id}"
                 )
         else:
             model = PPO(
