@@ -8,10 +8,10 @@ from stable_baselines3.common.callbacks import (
     EvalCallback,
 )
 import queue as queue_lib
-from live_plot import LiveRewardPlotCallback
-from mlflow_setup import MLflowCallback, SaveBestModelCallback
-from render_gif import RenderGifCallback
-from success_calback import SuccessEntropyCallback
+from train.live_plot import LiveRewardPlotCallback
+from train.mlflow_setup import MLflowCallback, SaveBestModelCallback
+from train.render_gif import RenderGifCallback
+from train.success_calback import SuccessEntropyCallback
 
 
 class _ProgressCallback(BaseCallback):

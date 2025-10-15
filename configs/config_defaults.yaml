@@ -6,7 +6,7 @@ callback:
   success_eval_episodes: 50
   render_end_only: true
   n_eval_episodes: 5
-  live_reward_plot: true
+  live_reward_plot: false
 
 lora:
   lora_rank: 8
@@ -44,10 +44,10 @@ training:
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 2e7 
+  timesteps: 2e4 
   run_id: 79ec8096e7da4ec093eca018200bb882
   use_lora: true
   seed: -1
   vec_normalize: false
-  render: true
+  render: false
   use_best: false

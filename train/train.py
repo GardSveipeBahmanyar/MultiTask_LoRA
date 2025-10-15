@@ -13,9 +13,9 @@ from stable_baselines3.common.vec_env import VecEnv
 
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import VecNormalize
-from LoRA import LoRAActorCriticPolicy
-from callbacks import get_callbacks
-from mlflow_setup import (
+from train.LoRA import LoRAActorCriticPolicy
+from train.callbacks import get_callbacks
+from train.mlflow_setup import (
     dump_info,
     load_model,
     log_model,
@@ -95,7 +95,7 @@ def train(
     *,
     progress_queue: Any | None = None,
     progress_id: str | None = None,
-) -> None:
+) -> str:
     training_info = info or TrainingInfo()
     lora_info = training_info.lora
     callback_info = training_info.callback
@@ -182,7 +182,8 @@ def train(
     if mlflow.active_run() is not None:
         run_kwargs["nested"] = True
 
-    with mlflow.start_run(**run_kwargs):
+    with mlflow.start_run(**run_kwargs) as active_run:
+        run_identifier = active_run.info.run_id
         info_dict = dump_info(training_info)
         log_params(info_dict)
         path = ""
@@ -219,3 +220,4 @@ def train(
                 mt1_name=training_info.mt1_name,
                 render=training_info.render,
             )
+    return run_identifier

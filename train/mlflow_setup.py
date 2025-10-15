@@ -15,7 +15,7 @@ import gymnasium as gym
 import yaml
 
 from configs.config import TrainingInfo
-from render_gif import render_gif
+from train.render_gif import render_gif
 
 
 def _stringify(value: Any) -> Any:

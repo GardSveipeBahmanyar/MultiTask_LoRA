@@ -11,12 +11,13 @@ from typing import Iterable
 
 import os
 import mlflow
+from mlflow.tracking import MlflowClient
 
 import yaml
 from tqdm import tqdm
 
 from configs.config import TrainingInfo
-from train import train
+from train.train import train
 
 
 BATCH_DIR = Path(__file__).resolve().parent / "configs" / "batch"
@@ -44,10 +45,82 @@ def _load_training_info(config_path: Path) -> TrainingInfo:
     return TrainingInfo(**data)
 
 
-def _worker_entry(config_path_str: str, progress_id: str, queue: mp.Queue) -> None:
+def _distribute_child_runs(batch_run_id: str) -> list[tuple[str, str]]:
+    client = MlflowClient()
+    try:
+        parent = client.get_run(batch_run_id)
+    except Exception as exc:  # pragma: no cover - defensive logging
+        msg = f"Failed to load batch run '{batch_run_id}': {exc}"
+        raise ValueError(msg) from exc
+
+    experiment_id = parent.info.experiment_id
+    child_runs = client.search_runs(
+        [experiment_id],
+        filter_string=f'tags.mlflow.parentRunId = "{batch_run_id}"',
+        order_by=["attributes.start_time ASC"],
+        max_results=10000,
+    )
+    if not child_runs:
+        msg = f"No child runs found for batch run '{batch_run_id}'."
+        raise ValueError(msg)
+
+    unfinished_runs: list[str] = []
+    finished_runs: list[tuple[str, str]] = []
+    for run in child_runs:
+        status = getattr(run.info, "status", "")
+        if status not in {"FINISHED"}:
+            unfinished_runs.append(run.info.run_id)
+            continue
+        run_name = run.info.run_name or run.data.tags.get("mlflow.runName")  # type: ignore[arg-type]
+        if not run_name:
+            run_name = "unknown"
+        finished_runs.append((run.info.run_id, run_name))
+
+    if unfinished_runs:
+        print(
+            f"Skipping {len(unfinished_runs)} unfinished child run(s): "
+            + ", ".join(unfinished_runs),
+            file=sys.stderr,
+        )
+
+    if not finished_runs:
+        msg = (
+            f"Batch run '{batch_run_id}' has no finished child runs available for "
+            "resume."
+        )
+        raise ValueError(msg)
+
+    return finished_runs
+
+
+def _update_config_run_id(config_path: Path, run_id: str) -> None:
+    raw_data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(raw_data, dict):
+        return
+    training_data = raw_data.get("training")
+    if isinstance(training_data, dict):
+        training_data["run_id"] = run_id
+    else:
+        raw_data.setdefault("training", {})
+        if isinstance(raw_data["training"], dict):
+            raw_data["training"]["run_id"] = run_id
+    config_path.write_text(
+        yaml.safe_dump(raw_data, sort_keys=False), encoding="utf-8"
+    )
+
+
+def _worker_entry(
+    config_path_str: str,
+    overrides: dict[str, object],
+    progress_id: str,
+    queue: mp.Queue,
+) -> None:
     config_path = Path(config_path_str)
     try:
         training_info = _load_training_info(config_path)
+        for field, value in overrides.items():
+            if hasattr(training_info, field):
+                setattr(training_info, field, value)
     except Exception as exc:  # pragma: no cover - defensive logging
         queue.put((progress_id, "error", str(exc)))
         return
@@ -55,7 +128,7 @@ def _worker_entry(config_path_str: str, progress_id: str, queue: mp.Queue) -> No
     queue.put((progress_id, "start", int(training_info.timesteps)))
 
     try:
-        train(
+        run_id = train(
             training_info,
             progress_queue=queue,
             progress_id=progress_id,
@@ -63,7 +136,7 @@ def _worker_entry(config_path_str: str, progress_id: str, queue: mp.Queue) -> No
     except Exception as exc:  # pragma: no cover - defensive logging
         queue.put((progress_id, "error", str(exc)))
     else:
-        queue.put((progress_id, "done", None))
+        queue.put((progress_id, "done", run_id))
 
 
 def _build_argument_parser() -> argparse.ArgumentParser:
@@ -87,6 +160,19 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         type=str,
         default="batch_run",
         help="Custom mlflow run name for this batch execution.",
+    )
+    parser.add_argument(
+        "--resume-batch-id",
+        type=str,
+        help=(
+            "Existing batch run ID whose child runs should seed the run_id for "
+            "each config."
+        ),
+    )
+    parser.add_argument(
+        "--update-config-run-id",
+        action="store_true",
+        help="Persist the latest run_id back into each config after successful runs.",
     )
     return parser
 
@@ -125,63 +211,102 @@ def main(args: argparse.Namespace | None = None) -> None:
         print("--max-parallel must be positive if provided.", file=sys.stderr)
         return
 
-    config_states = [
-        {
-            "path": config_path,
-            "info": info,
-            "remaining": args.n_runs,
-            "next_run_idx": 1,
-        }
-        for config_path, info in valid_items
-    ]
+    try:
+        resume_runs = (
+            _distribute_child_runs(args.resume_batch_id)
+            if args.resume_batch_id
+            else []
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return
 
-    pending_runs: list[tuple[Path, TrainingInfo, int]] = []
-    while any(state["remaining"] > 0 for state in config_states):
-        batch: list[tuple[Path, TrainingInfo, int]] = []
-        for state in config_states:
-            if state["remaining"] == 0:
-                continue
-            while state["remaining"] > 0 and len(batch) < max_workers:
-                batch.append((state["path"], state["info"], state["next_run_idx"]))
-                state["remaining"] -= 1
-                state["next_run_idx"] += 1
-            if len(batch) == max_workers:
-                break
-        pending_runs.extend(batch)
+    repeat_count = args.n_runs
 
-    pending = deque(pending_runs)
+    config_states: list[dict[str, object]] = []
+    for config_path, info in valid_items:
+        seeds: list[tuple[str | None, str]]
+        if resume_runs:
+            seeds = list(resume_runs)
+        elif info.run_id:
+            seeds = [(info.run_id, info.mt1_name)]
+        else:
+            seeds = [(None, info.mt1_name)]
 
-    total_runs = len(pending)
+        for seed_idx, (seed_run_id, seed_name) in enumerate(seeds):
+            config_states.append(
+                {
+                    "path": config_path,
+                    "mt1_name": info.mt1_name,
+                    "source_run_name": seed_name,
+                    "remaining": repeat_count,
+                    "executed": 0,
+                    "run_id_override": seed_run_id,
+                    "seed_run_id": seed_run_id,
+                    "seed_index": seed_idx,
+                    "seed_count": len(seeds),
+                    "timesteps": int(info.timesteps),
+                }
+            )
+
+    if not config_states:
+        print("No runs scheduled; nothing to do.")
+        return
+
+    total_runs = sum(int(state["remaining"]) for state in config_states)
     print(
         f"Starting {total_runs} training runs with up to {max_workers} in parallel..."
     )
 
-    ctx = mp.get_context("spawn")
-    event_queue: mp.Queue[tuple[str, str, int | None]] = ctx.Queue()
+    pending_configs: deque[int] = deque(
+        idx for idx, state in enumerate(config_states) if state["remaining"] > 0
+    )
 
-    active: dict[str, tuple[mp.Process, int]] = {}
+    ctx = mp.get_context("spawn")
+    event_queue: mp.Queue[tuple[str, str, object | None]] = ctx.Queue()
+
+    active: dict[str, tuple[mp.Process, int, int]] = {}
     bars: dict[str, tqdm] = {}
 
     slots = list(range(min(max_workers, total_runs))) or [0]
     heapq.heapify(slots)
 
     try:
-        while pending or active:
-            while pending and slots and len(active) < max_workers:
+        while pending_configs or active:
+            while pending_configs and slots and len(active) < max_workers:
                 position = heapq.heappop(slots)
-                config_path, info, run_idx = pending.popleft()
-                progress_id = (
-                    config_path.name
-                    if args.n_runs == 1
-                    else f"{config_path.name}#run{run_idx}"
+                config_idx = pending_configs.popleft()
+                state = config_states[config_idx]
+                if state["remaining"] == 0:
+                    heapq.heappush(slots, position)
+                    continue
+
+                run_number = state["executed"] + 1
+                config_path = state["path"]
+                label_source = state.get("seed_run_id") or state.get("run_id_override")
+                seed_suffix = (
+                    label_source[-6:]
+                    if isinstance(label_source, str) and label_source
+                    else (
+                        f"s{int(state.get('seed_index', 0)) + 1}"
+                        if int(state.get("seed_count", 1)) > 1
+                        else ""
+                    )
                 )
-                desc = (
-                    config_path.stem
-                    if args.n_runs == 1
-                    else f"{config_path.stem} (run {run_idx}/{args.n_runs})"
-                )
+                progress_id = config_path.name
+                if seed_suffix:
+                    progress_id = f"{progress_id}#{seed_suffix}"
+                if args.n_runs > 1:
+                    progress_id = f"{progress_id}-r{run_number}"
+                desc_base = str(state.get("mt1_name"))
+                desc_parts = [desc_base]
+                if seed_suffix:
+                    desc_parts.append(f"[{seed_suffix}]")
+                if args.n_runs > 1:
+                    desc_parts.append(f"(run {run_number}/{args.n_runs})")
+                desc = " ".join(desc_parts)
                 bar = tqdm(
-                    total=int(info.timesteps),
+                    total=int(state.get("timesteps") or 0),
                     position=position,
                     leave=True,
                     desc=desc,
@@ -189,13 +314,19 @@ def main(args: argparse.Namespace | None = None) -> None:
                 )
                 bars[progress_id] = bar
 
+                overrides: dict[str, object] = {}
+                if state.get("run_id_override"):
+                    overrides["run_id"] = state["run_id_override"]  # type: ignore
+
                 process = ctx.Process(
                     target=_worker_entry,
-                    args=(str(config_path), progress_id, event_queue),
+                    args=(str(config_path), overrides, progress_id, event_queue),
                     daemon=True,
                 )
                 process.start()
-                active[progress_id] = (process, position)
+                active[progress_id] = (process, position, config_idx)
+                state["remaining"] -= 1
+                state["executed"] += 1
 
             try:
                 config_name, event, payload = event_queue.get(timeout=0.1)
@@ -205,11 +336,15 @@ def main(args: argparse.Namespace | None = None) -> None:
                 bar = bars.get(config_name)
                 if event == "start" and bar is not None and payload is not None:
                     bar.total = int(payload)
+                    active_entry = active.get(config_name)
+                    if active_entry is not None:
+                        _, _, idx = active_entry
+                        config_states[idx]["timesteps"] = int(payload)
                 elif event == "update" and bar is not None and payload is not None:
                     current = int(payload)
                     bar.update(max(0, current - bar.n))
                 elif event in {"done", "error"}:
-                    proc, pos = active.pop(config_name, (None, None))
+                    proc, pos, idx = active.pop(config_name, (None, None, None))
                     if proc is not None:
                         proc.join()
                     if event == "error":
@@ -218,30 +353,51 @@ def main(args: argparse.Namespace | None = None) -> None:
                             bar.write(
                                 f"Run failed for config '{config_name}': {message}"
                             )
+                        if pos is not None:
+                            heapq.heappush(slots, pos)
+                    else:
+                        run_id_value = payload if isinstance(payload, str) else None
+                        state = config_states[idx] if idx is not None else None
+                        if state is not None and run_id_value:
+                            state["run_id_override"] = run_id_value
+                            if args.update_config_run_id:
+                                _update_config_run_id(state["path"], run_id_value)
+                        if pos is not None:
+                            heapq.heappush(slots, pos)
+                        if (
+                            state is not None
+                            and state["remaining"] > 0
+                            and idx is not None
+                        ):
+                            pending_configs.append(idx)
                     if bar is not None:
                         if event == "done" and bar.n < bar.total:
                             bar.update(bar.total - bar.n)
                         bar.close()
                     bars.pop(config_name, None)
-                    if pos is not None:
-                        heapq.heappush(slots, pos)
 
             finished = [
-                name for name, (proc, _) in active.items() if not proc.is_alive()
+                name
+                for name, (proc, _, _) in active.items()
+                if not proc.is_alive()
             ]
             for name in finished:
-                proc, pos = active.pop(name)
+                proc, pos, idx = active.pop(name)
                 proc.join()
                 bar = bars.pop(name, None)
                 if bar is not None:
                     bar.close()
-                heapq.heappush(slots, pos)
+                if pos is not None:
+                    heapq.heappush(slots, pos)
+                state = config_states[idx]
+                if state["remaining"] > 0:
+                    pending_configs.append(idx)
     except KeyboardInterrupt:
         print("Interrupted! Terminating active runs...", file=sys.stderr)
-        for proc, _ in active.values():
+        for proc, _, _ in active.values():
             proc.terminate()
     finally:
-        for proc, _ in active.values():
+        for proc, _, _ in active.values():
             proc.join()
         for bar in bars.values():
             bar.close()

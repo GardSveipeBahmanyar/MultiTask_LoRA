@@ -2,7 +2,7 @@ import argparse
 from typing import Any
 
 from configs.config import LoraInfo, TrainingInfo
-from train import train
+from train.train import train
 
 
 def _collect_overrides(args: argparse.Namespace, info_cls: type[Any]) -> dict[str, Any]:
