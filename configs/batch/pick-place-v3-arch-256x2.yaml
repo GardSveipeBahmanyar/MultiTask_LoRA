@@ -1,9 +1,0 @@
-training:
-  mt1_name: pick-place-v3
-  run_name: pick-place-v3-arch-256x2
-
-model:
-  policy_kwargs:
-    net_arch:
-      pi: [256, 256]
-      vf: [256, 256]

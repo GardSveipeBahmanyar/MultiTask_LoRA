@@ -21,7 +21,7 @@ model:
       vf: [256, 256, 256]
   device: cpu
   verbose: 0
-  n_threads: 1
+  n_threads: 2
   n_steps: 4096
   batch_size: 256
   repeat_steps: 1
@@ -32,7 +32,7 @@ training:
   mt1_name: drawer-open-v3
   run_name: null
   model_folder: models
-  timesteps: 4096
+  timesteps: 1.2e6
   run_id: null
   use_lora: false
   seed: 42
