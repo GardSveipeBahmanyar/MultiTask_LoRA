@@ -32,7 +32,7 @@ training:
   mt1_name: drawer-open-v3
   run_name: null
   model_folder: models
-  timesteps: 4096
+  timesteps: 8e5
   run_id: null
   use_lora: false
   seed: 42
