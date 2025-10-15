@@ -1,29 +1,77 @@
 import os
-import argparse
 import warnings
 from datetime import datetime
-from typing import Optional, Sequence
+from typing import Any, Optional
+
+import queue as queue_lib
 
 import gymnasium as gym
 import metaworld  # noqa: F401
 import mlflow
-import torch as th
-import torch
-from pydantic import BaseModel, model_validator
 from stable_baselines3 import PPO
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import (
+    BaseCallback,
     CallbackList,
     EvalCallback,
-    ProgressBarCallback,
 )
 from stable_baselines3.common.env_util import make_vec_env
-from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
-
 from LoRA import LoRAActorCriticPolicy
-from mlflow_setup import MLflowCallback, load_model, log_model
+from mlflow_setup import (
+    MLflowCallback,
+    dump_info,
+    load_model,
+    log_model,
+    log_params,
+)
 from render_gif import RenderGifCallback
-from success_calback import EvalSuccessRateCallback
+from success_calback import SuccessEntropyCallback
+from configs.config import ModelInfo, TrainingInfo
+
+
+class _ProgressCallback(BaseCallback):
+    def __init__(
+        self,
+        queue: Any,
+        run_id: str,
+        total_timesteps: int,
+    ) -> None:
+        super().__init__()
+        self._queue = queue
+        self._run_id = run_id
+        self._total_timesteps = total_timesteps
+        self._last_emitted = 0
+        self._interval = max(1, total_timesteps // 200)
+
+    def _notify(self, kind: str, value: int | None = None) -> None:
+        try:
+            self._queue.put((self._run_id, kind, value), block=False)
+        except queue_lib.Full:  # pragma: no cover - safety net
+            pass
+
+    def _on_training_start(self) -> None:
+        self._notify("start", self._total_timesteps)
+
+    def _on_step(self) -> bool:
+        if self.num_timesteps - self._last_emitted >= self._interval:
+            self._notify("update", self.num_timesteps)
+            self._last_emitted = self.num_timesteps
+        return True
+
+    def _on_training_end(self) -> None:
+        self._notify("update", self.num_timesteps)
+
+
+def _collect_ppo_kwargs(model_info: ModelInfo) -> dict[str, Any]:
+    return {
+        "device": model_info.device,
+        "verbose": model_info.verbose,
+        "n_steps": model_info.n_steps,
+        "batch_size": model_info.batch_size,
+        "use_sde": model_info.use_sde,
+        "ent_coef": model_info.ent_coef,
+    }
+
 
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
@@ -32,313 +80,212 @@ warnings.filterwarnings("ignore", message=".*Box observation space.*")
 warnings.filterwarnings("ignore", message=".*not within the observation space.*")
 
 
-class TrainingInfo(BaseModel):
-    """
-    Configuration container for a Meta-World training run.
+def train(
+    info: Optional[TrainingInfo] = None,
+    *,
+    progress_queue: Any | None = None,
+    progress_id: str | None = None,
+) -> None:
+    training_info = info or TrainingInfo()
+    total_timesteps = int(training_info.timesteps)
+    lora_info = training_info.lora
+    callback_info = training_info.callback
+    model_info = training_info.model
+    ppo_kwargs = _collect_ppo_kwargs(model_info)
+    seed = training_info.seed
 
-    Attributes
-    ----------
-    model_folder : str
-        Folder where run artifacts and models are written.
-    mt1_name : str
-        Meta-World MT1 task name.
-    timesteps : int
-        Total number of environment steps to train.
-    n_threads : int
-        Number of parallel environments/subprocesses.
-    n_steps : int
-        PPO rollout length; divided by `n_threads` when creating the model.
-    metrics_logging_freq : int
-        Frequency (per environment call) for MLflow metric logging.
-    eval_calback_freq : int
-        Evaluation callback frequency; auto-populated if zero.
-    stopp_calback_freq : int
-        Early stopping callback frequency; auto-populated if zero.
-    render_end_only : bool
-        Whether to wait until training finishes before producing GIF renders.
-    seed : int
-        Random seed for reproducibility.
-    run_name : str
-        Human-readable run name. If empty, it is auto-filled by `_set_run_name`.
-    run_id : Optional[str]
-        Existing MLflow run id to resume from or adapt via LoRA.
-    use_lora : bool
-        Enable LoRA fine-tuning using a pretrained checkpoint referenced by `run_id`.
-    lora_rank : int
-        Rank of the LoRA adapters when `use_lora` is enabled.
-    lora_alpha : Optional[float]
-        Scaling parameter for the LoRA adapters; defaults to `lora_rank` when `None`.
-    lora_dropout : float
-        Dropout probability applied inside the LoRA adapters.
-    """
+    thread_env_value = str(model_info.n_threads)
+    os.environ["OMP_NUM_THREADS"] = thread_env_value
+    os.environ["MKL_NUM_THREADS"] = thread_env_value
 
-    model_folder: str = "models/"
-    mt1_name: str
-    timesteps: int
-    n_threads: int
-    n_steps: int
-    metrics_logging_freq: int
-    eval_calback_freq: int = 0
-    stopp_calback_freq: int = 0
-    render_end_only: bool
-    seed: int
-    run_name: str
-    run_id: Optional[str] = None
-    use_lora: bool = False
-    lora_rank: int = 4
-    lora_alpha: Optional[float] = None
-    lora_dropout: float = 0.0
+    callback_freq = max(256, callback_info.calback_freq // model_info.n_threads)
 
-    @model_validator(mode="after")
-    def _set_run_name(self):
-        if not self.run_name:
-            self.run_name = (
-                f"{self.mt1_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _normalise_frequencies(self):
-        if self.n_threads <= 0:
-            raise ValueError("n_threads must be positive")
-        self.metrics_logging_freq = max(1, self.metrics_logging_freq // self.n_threads)
-        if not self.eval_calback_freq:
-            self.eval_calback_freq = self.metrics_logging_freq * 5
-        if not self.stopp_calback_freq:
-            self.stopp_calback_freq = self.eval_calback_freq * 4
-        if self.lora_rank <= 0:
-            raise ValueError("lora_rank must be positive")
-        if not (0.0 <= self.lora_dropout < 1.0):
-            raise ValueError("lora_dropout must be in [0, 1)")
-        return self
-
-
-def train(info: TrainingInfo) -> None:
-    """
-    Run Meta-World MT1 training with evaluation, logging, and artifact handling.
-
-    This constructs vectorized training and single evaluation environments, wires up
-    callbacks for progress, periodic GIF rendering, success-rate evaluation, and
-    MLflow logging, and then trains a PPO agent. On normal completion or keyboard
-    interrupt, the model and artifacts are saved under
-    `info.model_folder/info.run_name`.
-    """
-
-    run_folder = os.path.join(info.model_folder, info.run_name)
+    run_folder = os.path.join(training_info.model_folder, training_info.run_name)  # type: ignore
 
     def make_single():
-        env = gym.make("Meta-World/MT1", env_name=info.mt1_name)
+        env = gym.make(
+            "Meta-World/MT1",
+            env_name=training_info.mt1_name,
+        )
         return env
-
-    if info.n_threads == 1:
-        vec_cls = DummyVecEnv
-        n_envs = 1
-    else:
-        vec_cls = SubprocVecEnv
-        n_envs = info.n_threads
 
     venv = make_vec_env(
         make_single,
-        n_envs=n_envs,
-        vec_env_cls=vec_cls,
+        n_envs=model_info.n_threads,
+        seed=seed,
     )
 
-    evalenv = make_single()
-    n_eval_episodes = 5
+    evalenv = make_vec_env(
+        make_single,
+        n_envs=1,
+        seed=seed,
+    )
 
     eval_callback = EvalCallback(
         evalenv,
         best_model_save_path=run_folder,
         log_path=run_folder,
-        eval_freq=info.eval_calback_freq,
-        n_eval_episodes=n_eval_episodes,
+        eval_freq=callback_freq,
+        n_eval_episodes=callback_info.n_eval_episodes,
         deterministic=True,
         render=False,
+        verbose=model_info.verbose,
     )
-    success_callback = EvalSuccessRateCallback(
+    success_callback = SuccessEntropyCallback(
         eval_env=evalenv,
-        n_eval_episodes=50,
-        eval_freq=info.stopp_calback_freq,
-        success_threshold=0.80,
-        verbose=1,
+        n_eval_episodes=callback_info.success_eval_episodes,
+        eval_freq=callback_freq * callback_info.success_multiplier,
+        success_threshold=callback_info.success_threshold,
+        verbose=model_info.verbose,
+        deterministic=True,
     )
-    callback = CallbackList(
-        [
-            RenderGifCallback(
-                mt1_name=info.mt1_name,
-                save_path=os.path.join(run_folder, info.mt1_name) + ".gif",
-                n_steps=info.stopp_calback_freq,
-                enabled=not info.render_end_only,
-            ),
-            eval_callback,
-            success_callback,
-            MLflowCallback(
-                run_path=run_folder,
-                log_every=info.metrics_logging_freq,
-                eval_env=evalenv,
-                n_eval_episodes=n_eval_episodes,
-            ),
-        ]
-    )
+    callbacks = [
+        RenderGifCallback(
+            mt1_name=training_info.mt1_name,
+            save_path=os.path.join(run_folder, training_info.mt1_name) + ".gif",
+            n_steps=callback_info.success_multiplier * callback_freq,
+            enabled=not callback_info.render_end_only,
+            verbose=model_info.verbose,
+        ),
+        eval_callback,
+        success_callback,
+        MLflowCallback(
+            run_path=run_folder,
+            log_every=max(1, callback_freq * callback_info.mlflow_multiplier),
+            eval_env=evalenv,
+            n_eval_episodes=callback_info.n_eval_episodes,
+        ),
+    ]
 
-    rollout_steps = max(1, info.n_steps // n_envs)
+    progress_identifier = (
+        progress_id or training_info.run_name or training_info.mt1_name
+    )
+    if progress_queue is not None and progress_identifier is not None:
+        callbacks.append(
+            _ProgressCallback(
+                progress_queue,
+                progress_identifier,
+                total_timesteps=total_timesteps,
+            )
+        )
+
+    callback = CallbackList(callbacks)
+
     model: BaseAlgorithm
 
-    if info.use_lora:
-        if not info.run_id:
+    if lora_info is not None:
+        if not training_info.run_id:
             raise ValueError("LoRA fine-tuning requires an existing run_id.")
         pretrained_model, old_mt1_name = load_model(
-            run_id=info.run_id,
+            run_id=training_info.run_id,
             use_best=False,
             env=venv,
         )
-        print(
-            "Further training a model trained for the task "
-            f"{old_mt1_name} for the new task {info.mt1_name} using LoRA adapters"
-        )
-        lora_kwargs = dict(
-            pretrained_model=pretrained_model,
-            lora_rank=info.lora_rank,
-        )
-        if info.lora_alpha is not None:
-            lora_kwargs["lora_alpha"] = info.lora_alpha
-        if info.lora_dropout:
-            lora_kwargs["lora_dropout"] = info.lora_dropout
+        if model_info.verbose:
+            print(
+                "Further training a model trained for the task "
+                f"{old_mt1_name} for the new task {training_info.mt1_name} using LoRA adapters"
+            )
+        lora_kwargs = {
+            **model_info.policy_kwargs,
+            "pretrained_model": pretrained_model,
+            "lora_rank": lora_info.lora_rank,
+        }
+        if lora_info.lora_alpha is not None:
+            lora_kwargs["lora_alpha"] = lora_info.lora_alpha  # type: ignore
+        if lora_info.lora_dropout:
+            lora_kwargs["lora_dropout"] = lora_info.lora_dropout  # type: ignore
         model = PPO(
             LoRAActorCriticPolicy,
             venv,
             policy_kwargs=lora_kwargs,
-            device="cpu",
-            verbose=1,
-            n_steps=rollout_steps,
-            batch_size=128,
+            seed=seed,
+            **ppo_kwargs,
         )
     else:
-        if info.run_id:
+        if training_info.run_id:
             model, old_mt1_name = load_model(
-                run_id=info.run_id, use_best=False, env=venv
+                run_id=training_info.run_id, use_best=False, env=venv
             )
-            model.n_steps = rollout_steps
-            print(
-                "Further training a model trained for the task "
-                f"{old_mt1_name} for the new task {info.mt1_name}"
+            model.set_env(venv)
+            model.policy.to(model_info.device)
+            model.device = model.policy.device
+            model.verbose = model_info.verbose
+            model.n_steps = model_info.n_steps
+            model.batch_size = model_info.batch_size
+            model.use_sde = model_info.use_sde
+            model.ent_coef = model_info.ent_coef
+            if hasattr(model, "set_random_seed"):
+                model.set_random_seed(seed)
+            buffer_cls = model.rollout_buffer_class or type(model.rollout_buffer)
+            model.rollout_buffer = buffer_cls(
+                model.n_steps,
+                model.observation_space,
+                model.action_space,
+                device=model.device,
+                gamma=model.gamma,
+                gae_lambda=model.gae_lambda,
+                n_envs=model.n_envs,
+                **getattr(model, "rollout_buffer_kwargs", {}),
             )
+            if model_info.verbose:
+                print(
+                    "Further training a model trained for the task "
+                    f"{old_mt1_name} for the new task {training_info.mt1_name}"
+                )
         else:
-            policy_kwargs = dict(
-                activation_fn=th.nn.ReLU,
-                net_arch=dict(pi=[400, 400, 400], vf=[400, 400, 400]),
-            )
             model = PPO(
-                "MlpPolicy",
+                model_info.policy,
                 venv,
-                policy_kwargs=policy_kwargs,
-                device="cpu",
-                verbose=1,
-                n_steps=rollout_steps,
-                batch_size=128,
-                use_sde=True,
+                policy_kwargs=dict(model_info.policy_kwargs),
+                seed=seed,
+                **ppo_kwargs,
             )
 
-    with mlflow.start_run(run_name=info.mt1_name):
+    os.makedirs(run_folder, exist_ok=True)
+    parent_run_id = os.environ.get("MLFLOW_BATCH_PARENT_RUN_ID")
+    run_tags: dict[str, str] = {}
+    if parent_run_id:
+        run_tags["mlflow.parentRunId"] = parent_run_id
+
+    # Prefer explicit run_name if provided; otherwise fall back to mt1_name.
+    run_kwargs: dict[str, Any] = {"run_name": training_info.run_name or training_info.mt1_name}
+    if run_tags:
+        run_kwargs["tags"] = run_tags
+    if mlflow.active_run() is not None:
+        run_kwargs["nested"] = True
+
+    with mlflow.start_run(**run_kwargs):
+        info_dict = dump_info(training_info, run_folder)
+        log_params(info_dict)
         path = ""
+        min_chunk_size = model.n_steps * venv.num_envs
+        if total_timesteps < min_chunk_size:
+            raise ValueError(
+                "Total timesteps must be at least one full rollout across all environments; "
+                f"got {total_timesteps}, requires >= {min_chunk_size}."
+            )
         try:
             model.learn(
-                total_timesteps=info.timesteps,
+                total_timesteps=total_timesteps,
                 log_interval=1,
                 callback=callback,
-                progress_bar=True,
+                progress_bar=progress_queue is None,
             )
         except KeyboardInterrupt:
             ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-            path = os.path.join(run_folder, f"{info.mt1_name}_interrupt_{ts}")
+            path = os.path.join(run_folder, f"{training_info.mt1_name}_interrupt_{ts}")
             print(f"\nInterrupted by user. Model saved to: {path}")
         else:
-            path = os.path.join(run_folder, info.mt1_name)
-            print(f"Training complete. Model saved to: {path}")
+            path = os.path.join(run_folder, training_info.mt1_name)
+            if model.verbose:
+                print(f"Training complete. Model saved to: {path}")
         finally:
-            os.makedirs(info.model_folder, exist_ok=True)
+            os.makedirs(training_info.model_folder, exist_ok=True)
             log_model(
-                path=path, run_folder=run_folder, model=model, mt1_name=info.mt1_name
+                path=path,
+                run_folder=run_folder,
+                model=model,
+                mt1_name=training_info.mt1_name,
+                render_best=True,
             )
-
-
-def main(argv: Sequence[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(
-        description="Train PPO agents on Meta-World MT1 tasks."
-    )
-    parser.add_argument(
-        "--mt1-name", "--mt1_name", dest="mt1_name", type=str, default="pick-place-v3"
-    )
-    parser.add_argument("--timesteps", type=float, default=1e7)
-    parser.add_argument(
-        "--nthreads", "--n-threads", dest="n_threads", type=int, default=4
-    )
-    parser.add_argument(
-        "--n_steps", "--n-steps", dest="n_steps", type=int, default=8194
-    )
-    parser.add_argument("--seed", type=int, default=12)
-    parser.add_argument(
-        "--run-name", "--run_name", dest="run_name", type=str, default=""
-    )
-    parser.add_argument("--run-id", "--run_id", dest="run_id", type=str, default=None)
-    parser.add_argument(
-        "--render-end-only",
-        "--render_end_only",
-        dest="render_end_only",
-        action="store_true",
-    )
-    parser.add_argument(
-        "--no-render-end-only",
-        "--no_render_end_only",
-        dest="render_end_only",
-        action="store_false",
-    )
-    parser.set_defaults(render_end_only=False)
-    parser.add_argument(
-        "--logging-freq", "--logging_freq", dest="logging_freq", type=int, default=5000
-    )
-    parser.add_argument(
-        "--use-lora", "--use_lora", dest="use_lora", action="store_true"
-    )
-    parser.add_argument(
-        "--lora-rank", "--lora_rank", dest="lora_rank", type=int, default=4
-    )
-    parser.add_argument(
-        "--lora-alpha", "--lora_alpha", dest="lora_alpha", type=float, default=None
-    )
-    parser.add_argument(
-        "--lora-dropout", "--lora_dropout", dest="lora_dropout", type=float, default=0.0
-    )
-
-    args = parser.parse_args(argv)
-
-    torch_threads = max(1, min(args.n_threads, 8))
-    torch.set_num_threads(torch_threads)
-    if hasattr(torch, "set_num_interop_threads"):
-        try:
-            torch.set_num_interop_threads(1)
-        except RuntimeError:
-            pass
-
-    info = TrainingInfo(
-        model_folder="models/",
-        mt1_name=args.mt1_name,
-        timesteps=int(args.timesteps),
-        n_threads=args.n_threads,
-        n_steps=args.n_steps,
-        seed=args.seed,
-        render_end_only=args.render_end_only,
-        run_name=args.run_name,
-        run_id=args.run_id or None,
-        metrics_logging_freq=args.logging_freq,
-        use_lora=args.use_lora,
-        lora_rank=args.lora_rank,
-        lora_alpha=args.lora_alpha,
-        lora_dropout=args.lora_dropout,
-    )
-
-    train(info)
-
-
-if __name__ == "__main__":
-    main()
