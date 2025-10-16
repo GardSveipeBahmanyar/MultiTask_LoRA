@@ -4,13 +4,12 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from mlflow.tracking import MlflowClient
 
-# Set up MLflow connection
-MLFLOW_URI = "http://158.39.48.155:8885"
+MLFLOW_URI = "http://158.39.200.135:8885"
+
 mlflow.set_tracking_uri(MLFLOW_URI)
 client = MlflowClient()
 
 def print_run_info(run):
-    """Print all available information about a run."""
     print(f"\nRun ID: {run.info.run_id}")
     print(f"Run Name: {run.data.tags.get('mlflow.runName', 'No name')}")
     
@@ -29,19 +28,31 @@ def print_run_info(run):
 
 def get_runs_by_ids(run_ids):
     runs = []
+    print(f"Attempting to fetch runs: {run_ids}")
     for run_id in run_ids:
         try:
+            print(f"Fetching run {run_id}...")
             run = client.get_run(run_id)
             runs.append(run)
+            print(f"Successfully fetched run {run_id}")
         except Exception as e:
             print(f"Error fetching run {run_id}: {e}")
+    print(f"Found {len(runs)} valid runs")
     return runs
 
 def extract_run_data(run):
+    print(f"\nExtracting data for run: {run.info.run_id}")
     reward_metrics = client.get_metric_history(run.info.run_id, "reward")
+    print(f"Found {len(reward_metrics)} reward data points")
     
     # Core model parameters
-    trainable_params = int(run.data.params.get("trainable_parameters", 1))
+    try:
+        trainable_params = int(run.data.params.get("trainable_parameters", 1))
+        print(f"Trainable parameters: {trainable_params}")
+    except (ValueError, TypeError) as e:
+        print(f"Warning: Could not parse trainable parameters: {e}")
+        trainable_params = 1
+        
     use_lora = run.data.params.get("use_lora", "false").lower() == "true"
     
     # LoRA specific parameters
@@ -88,10 +99,14 @@ def plot_reward_vs_param_timesteps(runs):
     
     # Right subplot for the parameters text
     ax2 = plt.subplot2grid((1, 2), (0, 1))
-    ax2.axis('off')  # Hide axes for text subplot
+    ax2.axis('off') 
+    
+    # Set up color palette for consistent colors
+    n_colors = len(runs)
+    colors = sns.color_palette("husl", n_colors)
     
     # Plot learning curves
-    for run in runs:
+    for run, color in zip(runs, colors):
         data = extract_run_data(run)
         x = data['timesteps'] * data['trainable_params']
         y = data['rewards']
@@ -101,7 +116,7 @@ def plot_reward_vs_param_timesteps(runs):
         else:
             label = f"{data['run_name']} (Full model)"
             
-        sns.lineplot(x=x, y=y, label=label, ax=ax1)
+        sns.lineplot(x=x, y=y, label=label, ax=ax1, color=color)
     
     ax1.set_xlabel('Trainable Parameters × Timesteps')
     ax1.set_ylabel('Reward')
@@ -126,7 +141,8 @@ def plot_reward_vs_param_timesteps(runs):
         param_text += f"Total Timesteps: {params.get('timesteps', 'N/A')}\n"
         param_text += f"Trainable Parameters: {params.get('trainable_parameters', 'N/A')}\n\n"
     
-    ax2.text(0, 1, param_text, fontfamily='monospace', va='top', fontsize=10)
+    # Use bbox to add a white background to the text for better readability
+    ax2.text(0, 1, param_text, fontfamily='monospace', va='top', fontsize=10, bbox=dict(facecolor='white', alpha=1.0))
     
     plt.tight_layout()
     plt.savefig('model_comparison.png', bbox_inches='tight', dpi=300)
@@ -137,20 +153,14 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser(description='Plot learning efficiency comparison from MLflow runs')
     parser.add_argument('--run-ids', nargs='+', help='List of MLflow run IDs to compare')
-    parser.add_argument('--info', action='store_true', help='Print detailed information about each run')
-    parser.add_argument('--no-plot', action='store_true', help='Skip plotting')
     
     args = parser.parse_args()
     
     if args.run_ids:
-        run_ids = args.run_ids
-        runs = get_runs_by_ids(run_ids)
-        
-        if args.info:
-            for run in runs:
-                print_run_info(run)
-        
-        if not args.no_plot:
-            print(f"\nComparing runs: {run_ids}")
+        runs = get_runs_by_ids(args.run_ids)
+        if runs:
+            print("Generating plot...")
             plot_reward_vs_param_timesteps(runs)
+            print("Plot saved as model_comparison.png")
+
 

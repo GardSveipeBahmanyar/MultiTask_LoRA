@@ -119,9 +119,8 @@ class MLflowCallback(BaseCallback):
         self.eval_env = eval_env
         self.n_eval_episodes = n_eval_episodes
 
-    def _on_init(self) -> bool:
+    def _on_training_start(self) -> None:
         mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
-        return True
 
     def _on_step(self) -> bool:
         """
