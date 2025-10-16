@@ -43,7 +43,7 @@ uv run batch_run.py --batch-run-name mybatch
 
 ## Mlflow
 
-Every training run is saved to our mlflow server. It can be reached at http://158.39.48.155:8885
+Every training run is saved to our mlflow server. It can be reached at  http://158.39.200.135:8885. (old server: http://158.39.48.155:8885)
 
 
 ## MLnode
