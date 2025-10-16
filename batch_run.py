@@ -229,21 +229,25 @@ def main(args: argparse.Namespace | None = None) -> None:
         else:
             seeds = [(None, info.mt1_name)]
 
+        seed_count = len(seeds)
         for seed_idx, (seed_run_id, seed_name) in enumerate(seeds):
-            config_states.append(
-                {
-                    "path": config_path,
-                    "mt1_name": info.mt1_name,
-                    "source_run_name": seed_name,
-                    "remaining": repeat_count,
-                    "executed": 0,
-                    "run_id_override": seed_run_id,
-                    "seed_run_id": seed_run_id,
-                    "seed_index": seed_idx,
-                    "seed_count": len(seeds),
-                    "timesteps": int(info.timesteps),
-                }
-            )
+            for repeat_idx in range(repeat_count):
+                config_states.append(
+                    {
+                        "path": config_path,
+                        "mt1_name": info.mt1_name,
+                        "source_run_name": seed_name,
+                        "remaining": 1,
+                        "executed": 0,
+                        "run_id_override": seed_run_id,
+                        "seed_run_id": seed_run_id,
+                        "seed_index": seed_idx,
+                        "seed_count": seed_count,
+                        "repeat_index": repeat_idx + 1,
+                        "repeat_total": repeat_count,
+                        "timesteps": int(info.timesteps),
+                    }
+                )
 
     if not config_states:
         print("No runs scheduled; nothing to do.")
@@ -277,7 +281,6 @@ def main(args: argparse.Namespace | None = None) -> None:
                     heapq.heappush(slots, position)
                     continue
 
-                run_number = state["executed"] + 1
                 config_path = state["path"]
                 label_source = state.get("seed_run_id") or state.get("run_id_override")
                 seed_suffix = (
@@ -289,17 +292,22 @@ def main(args: argparse.Namespace | None = None) -> None:
                         else ""
                     )
                 )
-                progress_id = config_path.name
+                repeat_total = int(state.get("repeat_total", args.n_runs))
+                current_run_number = int(
+                    state.get("repeat_index", state["executed"] + 1)
+                )
+                progress_parts: list[str] = [config_path.name]
                 if seed_suffix:
-                    progress_id = f"{progress_id}#{seed_suffix}"
-                if args.n_runs > 1:
-                    progress_id = f"{progress_id}-r{run_number}"
+                    progress_parts.append(seed_suffix)
+                if repeat_total > 1:
+                    progress_parts.append(f"r{current_run_number}")
+                progress_id = "#".join(progress_parts)
                 desc_base = str(state.get("mt1_name"))
                 desc_parts = [desc_base]
                 if seed_suffix:
                     desc_parts.append(f"[{seed_suffix}]")
-                if args.n_runs > 1:
-                    desc_parts.append(f"(run {run_number}/{args.n_runs})")
+                if repeat_total > 1:
+                    desc_parts.append(f"(run {current_run_number}/{repeat_total})")
                 desc = " ".join(desc_parts)
                 bar = tqdm(
                     total=int(state.get("timesteps") or 0),
@@ -321,8 +329,8 @@ def main(args: argparse.Namespace | None = None) -> None:
                 )
                 process.start()
                 active[progress_id] = (process, position, config_idx)
-                state["remaining"] -= 1
-                state["executed"] += 1
+                state["remaining"] = int(state["remaining"]) - 1
+                state["executed"] = int(state["executed"]) + 1
 
             try:
                 config_name, event, payload = event_queue.get(timeout=0.1)
