@@ -8,6 +8,7 @@ from pathlib import Path
 from mlflow.tracking import MlflowClient
 import pandas as pd
 from stable_baselines3 import PPO
+from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import VecEnv
 from stable_baselines3.common.evaluation import evaluate_policy
@@ -138,6 +139,9 @@ class MLflowCallback(BaseCallback):
         std_reward = getattr(self._eval_callback, "last_std_reward", None)
         return float(mean_reward), float(std_reward) if std_reward is not None else None
 
+    def _on_training_start(self) -> None:
+        mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
+
     def _on_step(self) -> bool:
         """
         Log success rate (if present) and evaluation rewards to MLflow at the
@@ -206,6 +210,22 @@ def get_rewards_and_timesteps(
 
     return rewards, timesteps
 
+def get_trainable_parameters(model: BaseAlgorithm | None = None) -> int:
+    """Get the number of trainable parameters in a model.
+    
+    Parameters
+    ----------
+    model : BaseAlgorithm | None
+        The model to count trainable parameters for.
+        
+    Returns
+    -------
+    int
+        Number of trainable parameters, or 0 if no model provided.
+    """
+    if model is None:
+        return 0
+    return sum(p.numel() for p in model.policy.parameters() if p.requires_grad)
 
 def log_model(
     run_folder: str,
