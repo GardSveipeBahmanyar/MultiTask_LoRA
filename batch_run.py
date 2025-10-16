@@ -7,7 +7,7 @@ import sys
 from collections import deque
 from pathlib import Path
 from queue import Empty
-from typing import Iterable, Any
+from typing import Iterable
 
 import os
 import mlflow
@@ -104,9 +104,7 @@ def _update_config_run_id(config_path: Path, run_id: str) -> None:
         raw_data.setdefault("training", {})
         if isinstance(raw_data["training"], dict):
             raw_data["training"]["run_id"] = run_id
-    config_path.write_text(
-        yaml.safe_dump(raw_data, sort_keys=False), encoding="utf-8"
-    )
+    config_path.write_text(yaml.safe_dump(raw_data, sort_keys=False), encoding="utf-8")
 
 
 def _worker_entry(
@@ -156,12 +154,6 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         help="Repeat each training configuration N times.",
     )
     parser.add_argument(
-        "--batch-run-name",
-        type=str,
-        default="batch_run",
-        help="MLflow run_name for the parent batch run (default: batch_run).",
-    )
-    parser.add_argument(
         "--run-name",
         type=str,
         default="batch_run",
@@ -187,53 +179,39 @@ def main(args: argparse.Namespace | None = None) -> None:
     if args is None:
         args = _build_argument_parser().parse_args()
 
-    with mlflow.start_run(
-        run_name=args.batch_run_name,
-        nested=mlflow.active_run() is not None,
-    ) as batch_run:
-        os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
+    if not BATCH_DIR.exists():
+        msg = f"Batch config directory not found: {BATCH_DIR}"
+        raise FileNotFoundError(msg)
+
+    config_paths = list(_iter_config_paths(BATCH_DIR))
+    if not config_paths:
+        print("No YAML configs found in configs/batch; nothing to do.")
+        return
+
+    valid_items: list[tuple[Path, TrainingInfo]] = []
+    for config_path in config_paths:
         try:
-            if not BATCH_DIR.exists():
-                msg = f"Batch config directory not found: {BATCH_DIR}"
-                raise FileNotFoundError(msg)
+            info = _load_training_info(config_path)
+        except Exception as exc:
+            print(f"Failed to load config '{config_path}': {exc}", file=sys.stderr)
+        else:
+            valid_items.append((config_path, info))
 
-            config_paths = list(_iter_config_paths(BATCH_DIR))
-            if not config_paths:
-                print("No YAML configs found in configs/batch; nothing to do.")
-                return
+    if not valid_items:
+        return
 
-            valid_items: list[tuple[Path, TrainingInfo]] = []
-            for config_path in config_paths:
-                try:
-                    info = _load_training_info(config_path)
-                except Exception as exc:
-                    print(
-                        f"Failed to load config '{config_path}': {exc}",
-                        file=sys.stderr,
-                    )
-                else:
-                    valid_items.append((config_path, info))
+    if args.n_runs <= 0:
+        print("--n-runs must be positive if provided.", file=sys.stderr)
+        return
 
-            if not valid_items:
-                return
-
-            if args.n_runs <= 0:
-                print("--n-runs must be positive if provided.", file=sys.stderr)
-                return
-
-            max_workers = args.max_parallel or len(valid_items)
-            if max_workers <= 0:
-                print(
-                    "--max-parallel must be positive if provided.",
-                    file=sys.stderr,
-                )
-                return
+    max_workers = args.max_parallel or len(valid_items)
+    if max_workers <= 0:
+        print("--max-parallel must be positive if provided.", file=sys.stderr)
+        return
 
     try:
         resume_runs = (
-            _distribute_child_runs(args.resume_batch_id)
-            if args.resume_batch_id
-            else []
+            _distribute_child_runs(args.resume_batch_id) if args.resume_batch_id else []
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
@@ -395,9 +373,7 @@ def main(args: argparse.Namespace | None = None) -> None:
                     bars.pop(config_name, None)
 
             finished = [
-                name
-                for name, (proc, _, _) in active.items()
-                if not proc.is_alive()
+                name for name, (proc, _, _) in active.items() if not proc.is_alive()
             ]
             for name in finished:
                 proc, pos, idx = active.pop(name)
@@ -433,7 +409,3 @@ if __name__ == "__main__":
             main(cli_args)
         finally:
             os.environ.pop("MLFLOW_BATCH_PARENT_RUN_ID", None)
-
-
-if __name__ == "__main__":
-    main()
