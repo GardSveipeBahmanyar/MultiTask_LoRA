@@ -185,6 +185,44 @@ mlflow.set_experiment(Repo(".").active_branch.name)
 client = mlflow.MlflowClient()
 
 
+def get_rewards_and_timesteps_from_batch(
+    batch_run_id: str,
+) -> tuple[list[list[float]], list[list[int]], list[list[float]]]:
+    parent_run = client.get_run(batch_run_id)
+    experiment_id = parent_run.info.experiment_id
+    finished_runs = client.search_runs(
+        [experiment_id],
+        filter_string=(
+            f'tags.mlflow.parentRunId = "{batch_run_id}" AND attributes.status = "FINISHED"'
+        ),
+        order_by=["attributes.start_time ASC"],
+        max_results=10000,
+    )
+
+    trainable_params = []
+    for run in finished_runs:
+        raw = run.data.params.get("trainable_params")
+        if raw is None:
+            raw = run.data.params.get("trainable_parameters")
+        try:
+            trainable_params.append(float(raw) if raw is not None else 0.0)
+        except (TypeError, ValueError):
+            trainable_params.append(0.0)
+
+    metric_histories = [
+        client.get_metric_history(run.info.run_id, "reward") for run in finished_runs
+    ]
+
+    rewards = [[entry.value for entry in history] for history in metric_histories]
+    timesteps = [[entry.step for entry in history] for history in metric_histories]
+    timesteps_times_trainable = [
+        [step * trainable_params[idx] for step in history_steps]
+        for idx, history_steps in enumerate(timesteps)
+    ]
+
+    return rewards, timesteps, timesteps_times_trainable
+
+
 def get_rewards_and_timesteps(
     run_name: str, use_lora: bool, lora_rank: str | None = None
 ) -> tuple[list[list[float]], list[list[int]]]:
@@ -210,14 +248,15 @@ def get_rewards_and_timesteps(
 
     return rewards, timesteps
 
+
 def get_trainable_parameters(model: BaseAlgorithm | None = None) -> int:
     """Get the number of trainable parameters in a model.
-    
+
     Parameters
     ----------
     model : BaseAlgorithm | None
         The model to count trainable parameters for.
-        
+
     Returns
     -------
     int
@@ -226,6 +265,7 @@ def get_trainable_parameters(model: BaseAlgorithm | None = None) -> int:
     if model is None:
         return 0
     return sum(p.numel() for p in model.policy.parameters() if p.requires_grad)
+
 
 def log_model(
     run_folder: str,
