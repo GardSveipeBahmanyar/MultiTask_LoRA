@@ -149,7 +149,8 @@ class MLflowCallback(BaseCallback):
         return True
 
 
-MLFLOW_URI = "http://158.39.48.155:8885"
+# MLFLOW_URI = "http://158.39.48.155:8885" # Old server
+MLFLOW_URI = "http://158.39.200.135:8885/"
 mlflow.set_tracking_uri(MLFLOW_URI)
 """
 Experiment selection rules (in order):
