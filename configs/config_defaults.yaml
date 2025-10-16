@@ -34,7 +34,7 @@ model:
   use_sde: false
   normalize_advantage: true
   clip_range: 0.2
-  verbose: 1
+  verbose: 0
   repeat_steps: 1
 
 
