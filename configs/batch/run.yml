@@ -1,0 +1,4 @@
+training:
+  mt1_name: picl-place-v3
+model:
+  verbose: 0

@@ -286,8 +286,8 @@ def main(args: argparse.Namespace | None = None) -> None:
     active: dict[str, tuple[mp.Process, int, int]] = {}
     bars: dict[str, tqdm] = {}
 
-            slots = list(range(min(max_workers, total_runs))) or [0]
-            heapq.heapify(slots)
+    slots = list(range(min(max_workers, total_runs))) or [0]
+    heapq.heapify(slots)
 
     try:
         while pending_configs or active:

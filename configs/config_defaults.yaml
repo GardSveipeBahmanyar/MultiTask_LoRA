@@ -1,7 +1,7 @@
 callback:
   calback_freq: 5000
-  mlflow_multiplier: 2
-  success_multiplier: 20
+  mlflow_multiplier: 1
+  success_multiplier: 10
   success_threshold: 0.8
   success_eval_episodes: 50
   render_end_only: true
@@ -44,9 +44,9 @@ training:
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 2e4 
-  run_id: 79ec8096e7da4ec093eca018200bb882
-  use_lora: true
+  timesteps: 2e7 
+  run_id: null
+  use_lora: false
   seed: -1
   vec_normalize: false
   render: false
