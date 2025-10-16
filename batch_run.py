@@ -7,7 +7,7 @@ import sys
 from collections import deque
 from pathlib import Path
 from queue import Empty
-from typing import Iterable
+from typing import Iterable, Any
 
 import os
 import mlflow
@@ -156,6 +156,12 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         help="Repeat each training configuration N times.",
     )
     parser.add_argument(
+        "--batch-run-name",
+        type=str,
+        default="batch_run",
+        help="MLflow run_name for the parent batch run (default: batch_run).",
+    )
+    parser.add_argument(
         "--run-name",
         type=str,
         default="batch_run",
@@ -181,35 +187,47 @@ def main(args: argparse.Namespace | None = None) -> None:
     if args is None:
         args = _build_argument_parser().parse_args()
 
-    if not BATCH_DIR.exists():
-        msg = f"Batch config directory not found: {BATCH_DIR}"
-        raise FileNotFoundError(msg)
-
-    config_paths = list(_iter_config_paths(BATCH_DIR))
-    if not config_paths:
-        print("No YAML configs found in configs/batch; nothing to do.")
-        return
-
-    valid_items: list[tuple[Path, TrainingInfo]] = []
-    for config_path in config_paths:
+    with mlflow.start_run(
+        run_name=args.batch_run_name,
+        nested=mlflow.active_run() is not None,
+    ) as batch_run:
+        os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
         try:
-            info = _load_training_info(config_path)
-        except Exception as exc:
-            print(f"Failed to load config '{config_path}': {exc}", file=sys.stderr)
-        else:
-            valid_items.append((config_path, info))
+            if not BATCH_DIR.exists():
+                msg = f"Batch config directory not found: {BATCH_DIR}"
+                raise FileNotFoundError(msg)
 
-    if not valid_items:
-        return
+            config_paths = list(_iter_config_paths(BATCH_DIR))
+            if not config_paths:
+                print("No YAML configs found in configs/batch; nothing to do.")
+                return
 
-    if args.n_runs <= 0:
-        print("--n-runs must be positive if provided.", file=sys.stderr)
-        return
+            valid_items: list[tuple[Path, TrainingInfo]] = []
+            for config_path in config_paths:
+                try:
+                    info = _load_training_info(config_path)
+                except Exception as exc:
+                    print(
+                        f"Failed to load config '{config_path}': {exc}",
+                        file=sys.stderr,
+                    )
+                else:
+                    valid_items.append((config_path, info))
 
-    max_workers = args.max_parallel or len(valid_items)
-    if max_workers <= 0:
-        print("--max-parallel must be positive if provided.", file=sys.stderr)
-        return
+            if not valid_items:
+                return
+
+            if args.n_runs <= 0:
+                print("--n-runs must be positive if provided.", file=sys.stderr)
+                return
+
+            max_workers = args.max_parallel or len(valid_items)
+            if max_workers <= 0:
+                print(
+                    "--max-parallel must be positive if provided.",
+                    file=sys.stderr,
+                )
+                return
 
     try:
         resume_runs = (
@@ -268,8 +286,8 @@ def main(args: argparse.Namespace | None = None) -> None:
     active: dict[str, tuple[mp.Process, int, int]] = {}
     bars: dict[str, tqdm] = {}
 
-    slots = list(range(min(max_workers, total_runs))) or [0]
-    heapq.heapify(slots)
+            slots = list(range(min(max_workers, total_runs))) or [0]
+            heapq.heapify(slots)
 
     try:
         while pending_configs or active:
@@ -415,3 +433,7 @@ if __name__ == "__main__":
             main(cli_args)
         finally:
             os.environ.pop("MLFLOW_BATCH_PARENT_RUN_ID", None)
+
+
+if __name__ == "__main__":
+    main()

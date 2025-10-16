@@ -138,9 +138,10 @@ class TrainingInfo(BaseModel):
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:
+        # If user did not provide a run_name, fall back to the mt1 task name.
+        # (Timestamp-based auto-naming removed to ensure MLflow run_name fallback matches requirement.)
         if not self.run_name:
-            timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            object.__setattr__(self, "run_name", f"{self.mt1_name}-{timestamp}")
+            object.__setattr__(self, "run_name", self.mt1_name)
         return self
 
     @model_validator(mode="after")

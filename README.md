@@ -33,9 +33,19 @@ uv run batch_run.py
 ```
 wil start runs in parallell based on yaml files in the [batch](configs/batch/) directory. The yaml files only need to supply variables to be overwritten (fex. mt1-name)
 
+Provide run_name in the config to name the run in Mlflow. If no run_name is provided, it uses the mt1_name.
+
+To name the batch in mlflow (ie. top level name), provide the --batch-run-name option to batch_run.py.
+
+```{bash}
+uv run batch_run.py --batch-run-name mybatch
+```
+
 ## Mlflow
 
-Every training run is saved to our mlflow server. It can be reached at http://158.39.48.155:8885
+Every training run is saved to our mlflow server. It can be reached at  http://158.39.200.135:8885. (old server: http://158.39.48.155:8885)
+
+repo for server: https://github.uio.no/samuelvl/G12_LoRA_MLFlow/tree/main
 
 
 ## MLnode

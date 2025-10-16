@@ -175,7 +175,7 @@ class SaveBestModelCallback(BaseCallback):
         return True
 
 
-MLFLOW_URI = "http://158.39.48.155:8885"
+MLFLOW_URI = "http://158.39.200.135:8885"
 mlflow.set_tracking_uri(MLFLOW_URI)
 mlflow.set_experiment(Repo(".").active_branch.name)
 client = mlflow.MlflowClient()
@@ -351,7 +351,7 @@ def load_model(
         artifact = first_match(artifacts, "best")  # type: ignore
     else:
         artifact = first_match(artifacts, mt1_name)  # type: ignore
-    assert artifact
+    assert artifact, f"{artifact}, {artifacts}, use_best: {use_best}"
 
     print(f"using {artifact_path + artifact}")
     if env:
