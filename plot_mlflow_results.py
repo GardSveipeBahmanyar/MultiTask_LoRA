@@ -9,6 +9,24 @@ MLFLOW_URI = "http://158.39.48.155:8885"
 mlflow.set_tracking_uri(MLFLOW_URI)
 client = MlflowClient()
 
+def print_run_info(run):
+    """Print all available information about a run."""
+    print(f"\nRun ID: {run.info.run_id}")
+    print(f"Run Name: {run.data.tags.get('mlflow.runName', 'No name')}")
+    
+    print("\nParameters:")
+    for key, value in run.data.params.items():
+        print(f"  {key}: {value}")
+    
+    print("\nMetrics:")
+    metrics = client.get_metric_history(run.info.run_id, "reward")
+    if metrics:
+        print(f"  reward: {len(metrics)} data points")
+    
+    print("\nTags:")
+    for key, value in run.data.tags.items():
+        print(f"  {key}: {value}")
+
 def get_runs_by_ids(run_ids):
     runs = []
     for run_id in run_ids:
@@ -21,51 +39,96 @@ def get_runs_by_ids(run_ids):
 
 def extract_run_data(run):
     reward_metrics = client.get_metric_history(run.info.run_id, "reward")
-    param_metrics = client.get_metric_history(run.info.run_id, "trainable_parameters")
-    ## extract if lora or not from tags, lorarank, hyperparams, timesteps trained, etc
-    is_lora = run.data.tags.get("lora", "false") == "true"
-    lora_rank = int(run.data.tags.get("lora_rank", 0))
-    hyperparams = run.data.tags.get("hyperparams", {})
     
+    # Core model parameters
+    trainable_params = int(run.data.params.get("trainable_parameters", 1))
+    use_lora = run.data.params.get("use_lora", "false").lower() == "true"
+    
+    # LoRA specific parameters
+    lora_rank = int(run.data.params.get("lora.lora_rank", 0))
+    lora_alpha = float(run.data.params.get("lora.lora_alpha", 0))
+    lora_dropout = float(run.data.params.get("lora.lora_dropout", 0))
+    
+    # Training parameters
+    batch_size = int(run.data.params.get("model.batch_size", 0))
+    n_steps = int(run.data.params.get("model.n_steps", 0))
+    n_epochs = int(run.data.params.get("model.n_epochs", 0))
+    total_timesteps = int(float(run.data.params.get("timesteps", 0)))
+    
+    # Extract reward data
     timesteps = [m.step for m in reward_metrics]
     rewards = [m.value for m in reward_metrics]
-    
-    if param_metrics:
-        trainable_params = param_metrics[0].value  # Take the first value since it should be constant
-    else:
-        trainable_params = 1
     
     return {
         'timesteps': np.array(timesteps),
         'rewards': np.array(rewards),
         'trainable_params': trainable_params,
+        'use_lora': use_lora,
+        'lora_rank': lora_rank,
+        'lora_alpha': lora_alpha,
+        'lora_dropout': lora_dropout,
+        'batch_size': batch_size,
+        'n_steps': n_steps,
+        'n_epochs': n_epochs,
+        'total_timesteps': total_timesteps,
         'run_name': run.data.tags.get("mlflow.runName", run.info.run_id)
     }
 
-def plot_reward_vs_param_timesteps(run_ids):
-    runs = get_runs_by_ids(run_ids)
-    
+def plot_reward_vs_param_timesteps(runs):
     if not runs:
         print("No valid runs found!")
         return
     
-    # Create single figure
-    plt.figure(figsize=(12, 8))
+    # Create figure with two subplots side by side
+    fig = plt.figure(figsize=(20, 10))
+    
+    # Left subplot for the learning curve
+    ax1 = plt.subplot2grid((1, 2), (0, 0))
     sns.set_style("whitegrid")
     
+    # Right subplot for the parameters text
+    ax2 = plt.subplot2grid((1, 2), (0, 1))
+    ax2.axis('off')  # Hide axes for text subplot
+    
+    # Plot learning curves
     for run in runs:
         data = extract_run_data(run)
         x = data['timesteps'] * data['trainable_params']
         y = data['rewards']
         
-        label = f"{data['run_name']} ({int(data['trainable_params']):,} params)"
-        sns.lineplot(x=x, y=y, label=label)
+        if data['use_lora']:
+            label = f"{data['run_name']} (LoRA r={data['lora_rank']})"
+        else:
+            label = f"{data['run_name']} (Full model)"
+            
+        sns.lineplot(x=x, y=y, label=label, ax=ax1)
     
-    plt.xlabel('Trainable Parameters × Timesteps')
-    plt.ylabel('Reward')
-    plt.title('Learning Efficiency')
-    plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+    ax1.set_xlabel('Trainable Parameters × Timesteps')
+    ax1.set_ylabel('Reward')
+    ax1.set_title('Learning Efficiency')
     
+    # Add parameter information as text
+    param_text = "Model Parameters:\n\n"
+    for i, run in enumerate(runs, 1):
+        params = run.data.params
+        name = run.data.tags.get("mlflow.runName", run.info.run_id)
+        
+        param_text += f"Model {i}: {name}\n"
+        param_text += "=" * 40 + "\n"
+        param_text += f"Entropy Coefficient: {params.get('model.ent_coef', 'N/A')}\n"
+        param_text += f"Use LoRA: {params.get('use_lora', 'false')}\n"
+        if params.get('use_lora', 'false').lower() == 'true':
+            param_text += f"LoRA Rank: {params.get('lora.lora_rank', 'N/A')}\n"
+        param_text += f"Success Threshold: {params.get('callback.success_threshold', 'N/A')}\n"
+        param_text += f"Activation Function: {params.get('model.policy_kwargs.activation_fn', 'N/A')}\n"
+        param_text += f"Policy Network: {params.get('model.policy_kwargs.net_arch.pi', 'N/A')}\n"
+        param_text += f"Value Network: {params.get('model.policy_kwargs.net_arch.vf', 'N/A')}\n"
+        param_text += f"Total Timesteps: {params.get('timesteps', 'N/A')}\n"
+        param_text += f"Trainable Parameters: {params.get('trainable_parameters', 'N/A')}\n\n"
+    
+    ax2.text(0, 1, param_text, fontfamily='monospace', va='top', fontsize=10)
+    
+    plt.tight_layout()
     plt.savefig('model_comparison.png', bbox_inches='tight', dpi=300)
     plt.close()
 
@@ -74,11 +137,20 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser(description='Plot learning efficiency comparison from MLflow runs')
     parser.add_argument('--run-ids', nargs='+', help='List of MLflow run IDs to compare')
+    parser.add_argument('--info', action='store_true', help='Print detailed information about each run')
+    parser.add_argument('--no-plot', action='store_true', help='Skip plotting')
     
     args = parser.parse_args()
     
     if args.run_ids:
         run_ids = args.run_ids
-        print(f"Comparing runs: {run_ids}")
-        plot_reward_vs_param_timesteps(run_ids)
+        runs = get_runs_by_ids(run_ids)
+        
+        if args.info:
+            for run in runs:
+                print_run_info(run)
+        
+        if not args.no_plot:
+            print(f"\nComparing runs: {run_ids}")
+            plot_reward_vs_param_timesteps(runs)
 
