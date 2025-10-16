@@ -41,6 +41,17 @@ To name the batch in mlflow (ie. top level name), provide the --batch-run-name o
 uv run batch_run.py --batch-run-name mybatch
 ```
 
+Plot the average reward of a batch run (same run_name aggregated) with plot_batch.py
+Options:
+--experiment-id     mlflow experiment id of batch parent run (required)
+--with-ci           add 95% confidence interval
+--upload            upload to mlflow (parent run)
+
+Example:
+```{bash}
+uv run plot_batch.py --experiment-id 123456789 --with-ci --upload
+```
+
 ## Mlflow
 
 Every training run is saved to our mlflow server. It can be reached at  http://158.39.200.135:8885. (old server: http://158.39.48.155:8885)
