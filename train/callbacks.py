@@ -92,6 +92,7 @@ def get_callbacks(
         render=False,
         callback_after_eval=callback_after_eval,
         callback_on_new_best=SaveBestModelCallback(training_info.run_folder),  # type: ignore
+        verbose=0,
     )
     mlflow_callback.attach_eval_callback(eval_callback)
     callbacks.append(eval_callback)

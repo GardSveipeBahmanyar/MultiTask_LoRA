@@ -2,8 +2,7 @@ import os
 import warnings
 from datetime import datetime
 from typing import Any, Optional
-
-
+from stable_baselines3.common.policies import ActorCriticPolicy
 import gymnasium as gym
 import metaworld  # noqa: F401
 import mlflow
@@ -13,6 +12,7 @@ from stable_baselines3.common.vec_env import VecEnv
 
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import VecNormalize
+import torch
 from train.LoRA import LoRAActorCriticPolicy
 from train.callbacks import get_callbacks
 from train.mlflow_setup import (
@@ -161,6 +161,10 @@ def train(
                     f"{old_mt1_name} for the new task {training_info.mt1_name}\n"
                     f"Please note that the config from this run_id wil be used:{training_info.run_id}"
                 )
+            model.policy.optimizer = torch.optim.Adam(
+                model.policy.optimizer.param_groups
+            )
+
         else:
             model = PPO(
                 model_info.policy,

@@ -40,12 +40,12 @@ model:
 
   
 training:
-  mt1_name: pick-place-v3
+  mt1_name: drawer-close-v3
   run_name: null
   run_folder: null
   model_folder: models
   timesteps: 2e7 
-  run_id: null
+  run_id: 342547b2d489417697f0c6dc2e9e854b
   use_lora: false
   seed: -1
   vec_normalize: false
