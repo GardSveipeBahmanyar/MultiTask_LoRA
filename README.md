@@ -42,10 +42,11 @@ uv run batch_run.py --batch-run-name mybatch
 ```
 
 Plot the average reward of a batch run (same run_name aggregated) with plot_batch.py
-Options:
---experiment-id     mlflow experiment id of batch parent run (required)
---with-ci           add 95% confidence interval
---upload            upload to mlflow (parent run)
+|Options||
+|---|---|
+|--experiment-id  |   mlflow experiment id of batch parent run (required) |
+|--with-ci        |   add 95% confidence interval |
+|--upload         |   upload to mlflow (parent run) |
 
 Example:
 ```{bash}
