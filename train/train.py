@@ -16,6 +16,7 @@ import torch
 from train.LoRA import LoRAActorCriticPolicy
 from train.callbacks import get_callbacks
 from train.mlflow_setup import (
+    ArtifactUploadError,
     dump_info,
     load_model,
     log_model,
@@ -217,11 +218,23 @@ def train(
                 print(f"Training complete. Model saved to: {path}")
         finally:
             os.makedirs(training_info.model_folder, exist_ok=True)
-            log_model(
-                path=path,
-                run_folder=training_info.run_folder,  # type: ignore
-                model=model,
-                mt1_name=training_info.mt1_name,
-                render=training_info.render,
-            )
+            try:
+                log_model(
+                    path=path,
+                    run_folder=training_info.run_folder,  # type: ignore
+                    model=model,
+                    mt1_name=training_info.mt1_name,
+                    render=training_info.render,
+                )
+            except ArtifactUploadError as exc:
+                message = (
+                    f"MLflow artifact upload warning for '{training_info.mt1_name}': {exc}"
+                )
+                if progress_queue is not None and progress_id is not None:
+                    try:
+                        progress_queue.put((progress_id, "warning", message), block=False)
+                    except Exception:
+                        pass
+                elif model.verbose:
+                    print(message)
     return run_identifier

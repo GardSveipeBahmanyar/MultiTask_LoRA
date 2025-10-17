@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import argparse
+import io
 import heapq
 import multiprocessing as mp
 import sys
 from collections import deque
 from pathlib import Path
 from queue import Empty
-from typing import Iterable
+from typing import Iterable, Optional
 
 import os
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import mlflow
 from mlflow.tracking import MlflowClient
 
@@ -20,9 +22,18 @@ from configs.config import TrainingInfo
 from train.train import train
 import logging
 
-logging.getLogger().setLevel(logging.CRITICAL)
+logging.getLogger().disabled = True  # setLevel(logging.CRITICAL)
 
 BATCH_DIR = Path(__file__).resolve().parent / "configs" / "batch"
+_JOIN_TIMEOUT_SECONDS = 5.0
+
+
+@contextmanager
+def _suppress_non_batch_output():
+    """Capture stdout/stderr emitted by child processes so only batch_run output shows."""
+    buffer = io.StringIO()
+    with redirect_stdout(buffer), redirect_stderr(buffer):
+        yield buffer
 
 
 def _iter_config_paths(directory: Path) -> Iterable[Path]:
@@ -109,6 +120,18 @@ def _update_config_run_id(config_path: Path, run_id: str) -> None:
     config_path.write_text(yaml.safe_dump(raw_data, sort_keys=False), encoding="utf-8")
 
 
+def _ensure_process_stopped(
+    process: Optional[mp.Process], timeout: float = _JOIN_TIMEOUT_SECONDS
+) -> None:
+    """Join `process` with a timeout and terminate if it lingers."""
+    if process is None:
+        return
+    process.join(timeout)
+    if process.is_alive():
+        process.terminate()
+        process.join()
+
+
 def _worker_entry(
     config_path_str: str,
     overrides: dict[str, object],
@@ -127,14 +150,23 @@ def _worker_entry(
 
     queue.put((progress_id, "start", int(training_info.timesteps)))
 
+    captured_output: io.StringIO | None = None
     try:
-        run_id = train(
-            training_info,
-            progress_queue=queue,
-            progress_id=progress_id,
-        )
+        with _suppress_non_batch_output() as buffer:
+            captured_output = buffer
+            run_id = train(
+                training_info,
+                progress_queue=queue,
+                progress_id=progress_id,
+            )
     except Exception as exc:  # pragma: no cover - defensive logging
-        queue.put((progress_id, "error", str(exc)))
+        extra = ""
+        if captured_output is not None:
+            extra = captured_output.getvalue().strip()
+        message = str(exc)
+        if extra:
+            message = f"{message}\n{extra}"
+        queue.put((progress_id, "error", message))
     else:
         queue.put((progress_id, "done", run_id))
 
@@ -349,10 +381,16 @@ def main(args: argparse.Namespace | None = None) -> None:
                 elif event == "update" and bar is not None and payload is not None:
                     current = int(payload)
                     bar.update(max(0, current - bar.n))
+                elif event == "warning":
+                    message = str(payload) if payload is not None else ""
+                    target_bar = bar or next(iter(bars.values()), None)
+                    if target_bar is not None and message:
+                        target_bar.write(f"Warning for {config_name}: {message}")
+                    elif message:
+                        print(f"Warning for {config_name}: {message}")
                 elif event in {"done", "error"}:
                     proc, pos, idx = active.pop(config_name, (None, None, None))
-                    if proc is not None:
-                        proc.join()
+                    _ensure_process_stopped(proc)
                     if event == "error":
                         message = payload or "unknown error"
                         if bar is not None:
@@ -387,7 +425,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             ]
             for name in finished:
                 proc, pos, idx = active.pop(name)
-                proc.join()
+                _ensure_process_stopped(proc)
                 bar = bars.pop(name, None)
                 if bar is not None:
                     bar.close()
@@ -402,7 +440,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             proc.terminate()
     finally:
         for proc, _, _ in active.values():
-            proc.join()
+            _ensure_process_stopped(proc)
         for bar in bars.values():
             bar.close()
 

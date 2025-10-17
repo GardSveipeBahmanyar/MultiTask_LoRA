@@ -1,23 +1,27 @@
-from git import Repo
 import hashlib
 import json
-from typing import Any, Iterable, Mapping, Tuple, Callable
+from typing import Any, Callable, Iterable, Mapping, Tuple
+
 import numpy as np
+import pandas as pd
 import mlflow
+from git import Repo
 from pathlib import Path
 from mlflow.tracking import MlflowClient
-import pandas as pd
+from mlflow.exceptions import MlflowException
 from stable_baselines3 import PPO
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import VecEnv
-from stable_baselines3.common.evaluation import evaluate_policy
 import gymnasium as gym
 import yaml
 
 from configs.config import TrainingInfo
-from main import VERBOSE
 from train.render_gif import render_gif
+
+
+class ArtifactUploadError(RuntimeError):
+    """Raised when MLflow artifact uploads or related logging fail."""
 
 
 def _stringify(value: Any) -> Any:
@@ -174,9 +178,17 @@ class SaveBestModelCallback(BaseCallback):
     def __init__(self, run_path: str, verbose: int = 0):
         super().__init__(verbose)
         self.run_path = run_path
+        self._artifact_warning_emitted = False
 
     def _on_step(self) -> bool:
-        log_model(self.run_path)
+        if self._artifact_warning_emitted:
+            return True
+        try:
+            log_model(self.run_path)
+        except ArtifactUploadError as exc:
+            self._artifact_warning_emitted = True
+            if self.verbose > 0:
+                print(f"[MLflow] {exc}")
         return True
 
 
@@ -302,9 +314,19 @@ def log_model(
         model.save(path)
         if render:
             render_gif(mt1_name, model, path + ".gif")
-    mlflow.log_artifacts(run_folder)
+    try:
+        mlflow.log_artifacts(run_folder)
+    except (MlflowException, OSError) as exc:
+        raise ArtifactUploadError(
+            f"Failed to upload artifacts from '{run_folder}': {exc}"
+        ) from exc
     if model:
-        mlflow.log_metric("timesteps", model.num_timesteps)
+        try:
+            mlflow.log_metric("timesteps", model.num_timesteps)
+        except (MlflowException, OSError) as exc:
+            raise ArtifactUploadError(
+                f"Failed to log 'timesteps' metric for run '{mt1_name or run_folder}': {exc}"
+            ) from exc
 
 
 def first_match(strings: list[str], substring: str) -> str | None:
