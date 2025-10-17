@@ -3,11 +3,12 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Tuple, Iterable, Optional
+from typing import Dict, List, Tuple, Iterable, Optional, cast
 
 import mlflow
 from mlflow.tracking import MlflowClient
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 from plotly.colors import qualitative as qual
 
@@ -125,10 +126,10 @@ def _plot_mt1(mt1_name: str, grouped: Dict[str, List[Tuple[np.ndarray, np.ndarra
                 legendgroup=legend_group,
             )
             fig.add_trace(band)
-            band_indices.append(len(fig.data) - 1)
+            band_indices.append(len(list(fig.data)) - 1)
     # Add controls to toggle CI bands
     if band_indices:
-        n_traces = len(fig.data)
+        n_traces = len(list(fig.data))
         visible_all = [True] * n_traces
         visible_hide_bands = [i not in band_indices for i in range(n_traces)]
         fig.update_layout(
@@ -166,30 +167,35 @@ def _plot_mt1(mt1_name: str, grouped: Dict[str, List[Tuple[np.ndarray, np.ndarra
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Plot aggregated reward vs timesteps for a batch MLflow experiment.")
-    parser.add_argument("--experiment-id", required=True, help="MLflow experiment ID to query")
+    parser = argparse.ArgumentParser(description="Plot aggregated reward vs timesteps for child runs of a parent MLflow run.")
+    parser.add_argument("--parent-run-id", required=True, help="MLflow parent run ID to query and upload artifacts to")
     parser.add_argument("--metric", default="reward", help="Metric name to aggregate (default: reward)")
     parser.add_argument("--mt1", default=None, help="Optional MT1 task name to filter (e.g., drawer-open-v3)")
     parser.add_argument("--with-ci", action="store_true", help="Include 95% confidence interval bands")
     parser.add_argument("--outdir", default="plots", help="Output directory for HTML files (default: plots)")
-    parser.add_argument("--upload", action="store_true", help="Upload plots to MLflow")
-    parser.add_argument(
-        "--parent-run-id",
-        default=None,
-        help=(
-            "Optional MLflow parent run ID to which plots will be uploaded as artifacts. "
-            "If not provided, the script will attempt to infer a single parent from child runs."
-        ),
-    )
+    parser.add_argument("--upload", action="store_true", help="Upload plots to MLflow (to the provided parent run)")
     args = parser.parse_args()
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
 
-    # Query runs
-    df = mlflow.search_runs(experiment_ids=[args.experiment_id])
+    client = MlflowClient()
+
+    # Resolve the experiment that the parent run belongs to, then query its child runs
+    try:
+        parent_run = client.get_run(args.parent_run_id)
+    except Exception as e:
+        print(f"Failed to fetch parent run {args.parent_run_id}: {e}")
+        return
+    experiment_id = parent_run.info.experiment_id
+
+    # Query only child runs directly under the specified parent
+    df = cast(pd.DataFrame, mlflow.search_runs(
+        experiment_ids=[experiment_id],
+        filter_string=f"tags.mlflow.parentRunId = '{args.parent_run_id}'",
+    ))
     if df.empty:
-        print(f"No runs found in experiment {args.experiment_id}")
+        print(f"No child runs found under parent {args.parent_run_id} (experiment {experiment_id})")
         return
 
     # Normalize column names for convenience
@@ -198,12 +204,11 @@ def main() -> None:
 
     # Only consider child runs that actually correspond to MT1 trainings
     groups = _group_runs_by_mt1_and_name(df)
-    client = MlflowClient()
 
     # Filter MT1s
     mt1_keys = [args.mt1] if args.mt1 else sorted(groups.keys())
     if args.mt1 and args.mt1 not in groups:
-        print(f"No runs for mt1={args.mt1} in experiment {args.experiment_id}")
+        print(f"No runs for mt1={args.mt1} under parent {args.parent_run_id}")
         return
 
     written_files: List[Path] = []
@@ -213,39 +218,20 @@ def main() -> None:
         for run_name, run_ids in groups[mt1].items():
             series_map[run_name] = _fetch_metric_histories(client, run_ids, args.metric)
         fig = _plot_mt1(mt1, series_map, with_ci=args.with_ci)
-        outfile = outdir / f"exp-{args.experiment_id}-{mt1}.html"
+        outfile = outdir / f"exp-{experiment_id}-{mt1}.html"
         fig.write_html(str(outfile), include_plotlyjs="cdn")
         print(f"Wrote {outfile}")
         written_files.append(outfile)
 
-    # Determine parent run id for uploading artifacts
-    parent_run_id: Optional[str] = args.parent_run_id
-    if parent_run_id is None:
-        parent_col = "tags.mlflow.parentRunId"
-        if parent_col in df.columns and not df.empty:
-            # Only consider parents of runs we actually plotted
-            plotted_run_ids = {rid for runs in groups.values() for rns in runs.values() for rid in rns}
-            df_plotted = df[df["run_id"].isin(list(plotted_run_ids))]
-            unique_parents = sorted({str(x) for x in df_plotted[parent_col].dropna().unique().tolist() if x})
-            if len(unique_parents) == 1:
-                parent_run_id = unique_parents[0]
-            elif len(unique_parents) == 0:
-                print("No parent run detected for the selected runs; skipping MLflow artifact upload.")
-            else:
-                print(
-                    f"Multiple parent runs detected ({len(unique_parents)}). "
-                    f"Pass --parent-run-id to specify which one to upload to. Skipping upload."
-                )
-
     # Upload generated plots to MLflow artifacts under the parent run
     if args.upload:
-        if parent_run_id and written_files:
+        if args.parent_run_id and written_files:
             for f in written_files:
                 try:
-                    client.log_artifact(parent_run_id, str(f), artifact_path="plots")
-                    print(f"Uploaded to MLflow run {parent_run_id}: plots/{f.name}")
+                    client.log_artifact(args.parent_run_id, str(f), artifact_path="plots")
+                    print(f"Uploaded to MLflow run {args.parent_run_id}: plots/{f.name}")
                 except Exception as e:
-                    print(f"Failed to upload {f.name} to MLflow run {parent_run_id}: {e}")
+                    print(f"Failed to upload {f.name} to MLflow run {args.parent_run_id}: {e}")
 
 
 if __name__ == "__main__":

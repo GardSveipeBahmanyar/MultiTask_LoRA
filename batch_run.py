@@ -19,9 +19,6 @@ from configs.config import TrainingInfo
 from train import train
 
 
-BATCH_DIR = Path(__file__).resolve().parent / "configs" / "batch"
-
-
 def _iter_config_paths(directory: Path) -> Iterable[Path]:
     yaml_patterns = ("*.yaml", "*.yml")
     for pattern in yaml_patterns:
@@ -88,6 +85,14 @@ def main() -> None:
         default="batch_run",
         help="MLflow run_name for the parent batch run (default: batch_run).",
     )
+    parser.add_argument(
+        "--config-dir",
+        "--config_dir",
+        dest="config_dir",
+        type=str,
+        default=str(Path(__file__).resolve().parent / "configs" / "batch"),
+        help="Directory containing YAML configs (default: configs/batch).",
+    )
     args = parser.parse_args()
 
     with mlflow.start_run(
@@ -96,13 +101,14 @@ def main() -> None:
     ) as batch_run:
         os.environ["MLFLOW_BATCH_PARENT_RUN_ID"] = batch_run.info.run_id
         try:
-            if not BATCH_DIR.exists():
-                msg = f"Batch config directory not found: {BATCH_DIR}"
+            config_dir = Path(args.config_dir).expanduser().resolve()
+            if not config_dir.exists():
+                msg = f"Batch config directory not found: {config_dir}"
                 raise FileNotFoundError(msg)
 
-            config_paths = list(_iter_config_paths(BATCH_DIR))
+            config_paths = list(_iter_config_paths(config_dir))
             if not config_paths:
-                print("No YAML configs found in configs/batch; nothing to do.")
+                print(f"No YAML configs found in {config_dir}; nothing to do.")
                 return
 
             valid_items: list[tuple[Path, TrainingInfo]] = []

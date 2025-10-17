@@ -1,0 +1,6 @@
+training:
+    mt1_name: pick-place-v3
+    run_name: pick-place-v3-CELU
+
+model:
+    activation_fn: torch.nn.CELU
