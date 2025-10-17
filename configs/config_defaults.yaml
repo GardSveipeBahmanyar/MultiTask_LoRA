@@ -1,5 +1,5 @@
 callback:
-  calback_freq: 5000
+  callback_freq: 1024
   mlflow_multiplier: 2
   success_multiplier: 20
   success_threshold: 0.8
@@ -32,7 +32,7 @@ training:
   mt1_name: drawer-open-v3
   run_name: null
   model_folder: models
-  timesteps: 2e6
+  timesteps: 4096
   run_id: null
   use_lora: false
   seed: 42
