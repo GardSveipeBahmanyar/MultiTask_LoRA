@@ -22,7 +22,7 @@ model:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
   device: cpu
-  learning_rate: 3e-4
+  learning_rate: 15e-5
   n_steps: 8192
   batch_size: 64
   n_epochs: 10
