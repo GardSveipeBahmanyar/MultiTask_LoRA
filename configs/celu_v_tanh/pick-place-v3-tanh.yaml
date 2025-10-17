@@ -1,6 +1,6 @@
 training:
     mt1_name: pick-place-v3
-    run_name: pick-place-v3-CELU
+    run_name: pick-place-v3-Tanh
 
 model:
-    activation_fn: torch.nn.CELU
+    activation_fn: torch.nn.Tanh
