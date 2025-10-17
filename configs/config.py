@@ -53,6 +53,7 @@ class CallbackInfo(BaseModel):
     success_eval_episodes: int = Field(
         default=_CALLBACK_DEFAULTS["success_eval_episodes"]
     )
+    stop_on_success: bool = Field(default=_CALLBACK_DEFAULTS["stop_on_success"])
     render_end_only: bool = Field(default=_CALLBACK_DEFAULTS["render_end_only"])
     n_eval_episodes: int = Field(default=_CALLBACK_DEFAULTS["n_eval_episodes"], ge=1)
     live_reward_plot: bool = Field(

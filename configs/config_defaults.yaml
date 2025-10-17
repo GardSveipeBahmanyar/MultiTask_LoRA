@@ -4,6 +4,7 @@ callback:
   success_multiplier: 10
   success_threshold: 0.8
   success_eval_episodes: 50
+  stop_on_success: false
   render_end_only: true
   n_eval_episodes: 5
   live_reward_plot: false
@@ -44,7 +45,7 @@ training:
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 2e7 
+  timesteps: 1e6 
   run_id: 342547b2d489417697f0c6dc2e9e854b
   use_lora: false
   seed: -1

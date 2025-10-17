@@ -102,6 +102,7 @@ def get_callbacks(
         n_eval_episodes=callback_info.success_eval_episodes,
         eval_freq=callback_info.callback_freq * callback_info.success_multiplier,
         success_threshold=callback_info.success_threshold,
+        stop_on_success=callback_info.stop_on_success,
         deterministic=True,
     )
     callbacks.append(success_callback)

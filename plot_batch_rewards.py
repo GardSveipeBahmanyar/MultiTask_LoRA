@@ -3,21 +3,17 @@ import numpy as np
 
 from train.mlflow_setup import get_rewards_and_timesteps_from_batch
 
-BATCH_RUN_ID = "862e59b7f29741ee8982c88064bb65de"
-LORA_BATCH_RUN_ID = "69dff0ce1ecb49d097f37cd1a5e03cc1"
+BATCH_RUN_ID = "3d3ce7ece4904ac3b48f002e5361297c"
+LORA_BATCH_RUN_ID = "82024ba77b224b79998ef0fb39d556a8"
 
 
 def _compute_mean_and_band(
     batch_run_id: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    rewards, _, timesteps_times_trainable = get_rewards_and_timesteps_from_batch(
-        batch_run_id
-    )
+    rewards, timesteps, _ = get_rewards_and_timesteps_from_batch(batch_run_id)
 
     step_arrays = [
-        np.asarray(steps, dtype=float)
-        for steps in timesteps_times_trainable
-        if len(steps) > 0
+        np.asarray(steps, dtype=float) for steps in timesteps if len(steps) > 0
     ]
     if not step_arrays:
         print(f"No step data available for batch run ID {batch_run_id}.")
@@ -30,7 +26,7 @@ def _compute_mean_and_band(
         return None
 
     interpolated_rewards = []
-    for reward_series, scaled_steps in zip(rewards, timesteps_times_trainable):
+    for reward_series, scaled_steps in zip(rewards, timesteps):
         if len(reward_series) < 2 or len(scaled_steps) < 2:
             continue
         run_steps = np.asarray(scaled_steps, dtype=float)

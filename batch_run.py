@@ -18,7 +18,9 @@ from tqdm import tqdm
 
 from configs.config import TrainingInfo
 from train.train import train
+import logging
 
+logging.getLogger().setLevel(logging.CRITICAL)
 
 BATCH_DIR = Path(__file__).resolve().parent / "configs" / "batch"
 

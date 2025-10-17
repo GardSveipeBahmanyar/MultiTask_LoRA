@@ -13,6 +13,7 @@ class SuccessEntropyCallback(BaseCallback):
         eval_freq: int,
         success_threshold: float,
         deterministic: bool,
+        stop_on_success: bool = True,
         verbose: int = 0,
     ) -> None:
         super().__init__(verbose)
@@ -23,6 +24,8 @@ class SuccessEntropyCallback(BaseCallback):
         self.deterministic = deterministic
         self._base_ent_coef: float | None = None
         self._success_found = False
+        if stop_on_success:
+            self.success_threshold = 2.0
 
     def _init_callback(self) -> None:
         super()._init_callback()
