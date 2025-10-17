@@ -1,6 +1,0 @@
-training:
-    mt1_name: dial-turn-v3
-    run_name: dial-turn-v3-Tanh
-
-model:
-    activation_fn: torch.nn.Tanh
