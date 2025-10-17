@@ -16,6 +16,7 @@ import gymnasium as gym
 import yaml
 
 from configs.config import TrainingInfo
+from main import VERBOSE
 from train.render_gif import render_gif
 
 
@@ -413,7 +414,6 @@ def load_model(
         artifact = first_match(artifacts, mt1_name)  # type: ignore
     assert artifact, f"{artifact}, {artifacts}, use_best: {use_best}"
 
-    print(f"using {artifact_path + artifact}")
     if env:
         model = PPO.load(artifact_path + artifact, env=env)
     else:
