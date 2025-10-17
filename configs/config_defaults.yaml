@@ -5,7 +5,7 @@ callback:
   success_threshold: 0.8
   success_eval_episodes: 50
   render_end_only: true
-  n_eval_episodes: 5
+  n_eval_episodes: 50
 
 lora:
   lora_rank: 6
@@ -15,10 +15,10 @@ lora:
 model:
   policy: MlpPolicy
   policy_kwargs:
-    activation_fn: torch.nn.CeLU
+    activation_fn: torch.nn.CELU
     net_arch:
-      pi: [256, 256, 256]
-      vf: [256, 256, 256]
+      pi: [400, 400, 400]
+      vf: [400, 400, 400]
   device: cpu
   verbose: 0
   n_threads: 1
