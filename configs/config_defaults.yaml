@@ -22,7 +22,7 @@ model:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
   device: cpu
-  learning_rate: 15e-5
+  learning_rate: 2e-4
   n_steps: 8192
   batch_size: 64
   n_epochs: 10
@@ -45,7 +45,7 @@ training:
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 1e6
+  timesteps: 2e6
   run_id: 342547b2d489417697f0c6dc2e9e854b
   use_lora: false
   seed: -1
