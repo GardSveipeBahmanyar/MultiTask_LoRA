@@ -236,6 +236,20 @@ def main() -> None:
             slots = list(range(min(max_workers, total_runs))) or [0]
             heapq.heapify(slots)
 
+            # Capture the MLflow experiment name at the time of batch start
+            try:
+                exp_name = mlflow.get_experiment(batch_run.info.experiment_id).name  # type: ignore[union-attr]
+            except Exception:
+                exp_name = None
+
+            # Propagate experiment name to workers at import time (mlflow_setup reads env)
+            if exp_name:
+                os.environ["MLFLOW_EXPERIMENT_NAME"] = exp_name
+
+            # Ensure headless rendering default in workers on Linux
+            if sys.platform.startswith("linux") and "MUJOCO_GL" not in os.environ:
+                os.environ["MUJOCO_GL"] = "osmesa"
+
             try:
                 while pending or active:
                     while pending and slots and len(active) < max_workers:

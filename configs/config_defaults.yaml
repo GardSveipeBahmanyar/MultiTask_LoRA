@@ -1,5 +1,5 @@
 callback:
-  callback_freq: 1024
+  calback_freq: 1024
   mlflow_multiplier: 2
   success_multiplier: 20
   success_threshold: 0.8
