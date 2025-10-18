@@ -24,6 +24,7 @@ import logging
 
 logging.getLogger().disabled = True  # setLevel(logging.CRITICAL)
 
+
 BATCH_DIR = Path(__file__).resolve().parent / "configs" / "batch"
 _JOIN_TIMEOUT_SECONDS = 5.0
 
@@ -34,6 +35,7 @@ def _suppress_non_batch_output():
     buffer = io.StringIO()
     with redirect_stdout(buffer), redirect_stderr(buffer):
         yield buffer
+
 
 
 def _iter_config_paths(directory: Path) -> Iterable[Path]:
@@ -206,7 +208,19 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Persist the latest run_id back into each config after successful runs.",
     )
+    
+    parser.add_argument(
+        "--config-dir",
+        "--config_dir",
+        dest="config_dir",
+        type=str,
+        default=str(Path(__file__).resolve().parent / "configs" / "batch"),
+        help="Directory containing YAML configs (default: configs/batch).",
+    )
+    args = parser.parse_args()
+    
     return parser
+
 
 
 def main(args: argparse.Namespace | None = None) -> None:

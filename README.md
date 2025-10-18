@@ -33,12 +33,32 @@ uv run batch_run.py
 ```
 wil start runs in parallell based on yaml files in the [batch](configs/batch/) directory. The yaml files only need to supply variables to be overwritten (fex. mt1-name)
 
+It is also possible to provide a custom batch directory with the --config-dir option, eg:
+
+```{bash}
+uv run batch_run.py --config-dir ./configs/mybatch
+```
+
 Provide run_name in the config to name the run in Mlflow. If no run_name is provided, it uses the mt1_name.
 
 To name the batch in mlflow (ie. top level name), provide the --batch-run-name option to batch_run.py.
 
 ```{bash}
 uv run batch_run.py --batch-run-name mybatch
+```
+
+### Batch run plots
+
+Plot the average reward of a batch run (same run_name aggregated) with plot_batch.py
+|Options||
+|---|---|
+|--parent-run-id  |   mlflow run id of batch parent run (required) |
+|--with-ci        |   add 95% confidence interval |
+|--upload         |   upload to mlflow (parent run) |
+
+Example:
+```{bash}
+uv run plot_batch.py --parent-run-id 123456789 --with-ci --upload
 ```
 
 ## Mlflow

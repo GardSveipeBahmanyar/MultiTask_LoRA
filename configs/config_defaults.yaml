@@ -17,7 +17,7 @@ lora:
 model:
   policy: MlpPolicy
   policy_kwargs:
-    activation_fn: torch.nn.ReLU
+    activation_fn: torch.nn.CELU
     net_arch:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
@@ -46,7 +46,7 @@ training:
   run_folder: null
   model_folder: models
   timesteps: 2e6
-  run_id: 342547b2d489417697f0c6dc2e9e854b
+  run_id: null
   use_lora: false
   seed: -1
   vec_normalize: false
