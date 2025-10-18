@@ -205,9 +205,7 @@ def get_rewards_and_timesteps_from_batch(
     experiment_id = parent_run.info.experiment_id
     finished_runs = client.search_runs(
         [experiment_id],
-        filter_string=(
-            f'tags.mlflow.parentRunId = "{batch_run_id}" AND attributes.status = "FINISHED"'
-        ),
+        filter_string=(f'tags.mlflow.parentRunId = "{batch_run_id}"'),
         order_by=["attributes.start_time ASC"],
         max_results=10000,
     )
