@@ -2,7 +2,7 @@ import argparse
 from typing import Any
 
 from configs.config import LoraInfo, TrainingInfo
-from train import train
+from train.train import train
 
 
 def _collect_overrides(args: argparse.Namespace, info_cls: type[Any]) -> dict[str, Any]:
@@ -55,7 +55,6 @@ def main() -> None:
         training_info.lora = training_info.lora or LoraInfo()
         for field_name, value in lora_overrides.items():
             setattr(training_info.lora, field_name, value)
-
     train(training_info)
 
 

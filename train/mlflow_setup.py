@@ -1,21 +1,27 @@
-from git import Repo
 import hashlib
 import json
-from typing import Any, Iterable, Mapping, Tuple
+from typing import Any, Callable, Iterable, Mapping, Tuple
+
 import numpy as np
+import pandas as pd
 import mlflow
+from git import Repo
 from pathlib import Path
 from mlflow.tracking import MlflowClient
-import pandas as pd
+from mlflow.exceptions import MlflowException
 from stable_baselines3 import PPO
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import VecEnv
-from stable_baselines3.common.evaluation import evaluate_policy
 import gymnasium as gym
 import yaml
 
-from render_gif import render_gif
+from configs.config import TrainingInfo
+from train.render_gif import render_gif
+
+
+class ArtifactUploadError(RuntimeError):
+    """Raised when MLflow artifact uploads or related logging fail."""
 
 
 def _stringify(value: Any) -> Any:
@@ -60,14 +66,14 @@ def _stringify_nested(value: Any) -> Any:
     return _stringify(value)
 
 
-def dump_info(info: Any, run_folder: str) -> dict[str, Any]:
+def dump_info(info: TrainingInfo) -> dict[str, Any]:
     if hasattr(info, "model_dump"):
         info_dict = info.model_dump(mode="python")
     elif isinstance(info, dict):
         info_dict = dict(info)
     else:
         raise TypeError("dump_info expects a model with model_dump() or a mapping.")
-    yaml_path = Path(run_folder) / "training_info.yaml"
+    yaml_path = Path(info.run_folder) / "training_info.yaml"  # type: ignore
     training_section = {
         key: value
         for key, value in info_dict.items()
@@ -100,6 +106,7 @@ class MLflowCallback(BaseCallback):
         run_path: str | None = None,
         eval_env=None,
         n_eval_episodes: int = 5,
+        reward_hook: Callable[[int, float], None] | None = None,
     ):
         """
         Parameters
@@ -112,12 +119,30 @@ class MLflowCallback(BaseCallback):
             Optional evaluation environment for periodic `evaluate_policy` calls.
         n_eval_episodes : int, default 5
             Number of evaluation episodes per logging step.
+        reward_hook : Callable[[int, float], None] | None, default None
+            Optional callback invoked with (timestep, reward) whenever a new
+            mean reward is computed.
         """
         super().__init__()
         self.log_every = log_every
         self.run_path = run_path
         self.eval_env = eval_env
         self.n_eval_episodes = n_eval_episodes
+        self.reward_hook = reward_hook
+        self._eval_callback = None
+
+    def attach_eval_callback(self, eval_callback: Any) -> None:
+        """Store a reference to an EvalCallback to reuse its results."""
+        self._eval_callback = eval_callback
+
+    def _fetch_eval_reward(self) -> tuple[float | None, float | None]:
+        if self._eval_callback is None:
+            return (None, None)
+        mean_reward = getattr(self._eval_callback, "last_mean_reward", None)
+        if mean_reward is None:
+            return (None, None)
+        std_reward = getattr(self._eval_callback, "last_std_reward", None)
+        return float(mean_reward), float(std_reward) if std_reward is not None else None
 
     def _on_training_start(self) -> None:
         mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
@@ -132,23 +157,38 @@ class MLflowCallback(BaseCallback):
         bool
             True to continue training.
         """
-        if self.n_calls % self.log_every == 0:
-            if self.eval_env is not None:
-                rewards, lengths = evaluate_policy(
-                    self.model,
-                    self.eval_env,
-                    n_eval_episodes=self.n_eval_episodes,
-                    deterministic=True,
-                    render=False,
-                    return_episode_rewards=True,
-                    warn=False,
-                )
-                mlflow.log_metric(
-                    "reward", float(np.mean(rewards)), step=self.num_timesteps
-                )
+        if self.log_every <= 0:
+            return True
 
-            if self.run_path:
-                log_model(self.run_path)
+        if self.n_calls % self.log_every != 0:
+            return True
+
+        mean_reward, std_reward = self._fetch_eval_reward()
+
+        if mean_reward is not None:
+            mlflow.log_metric("reward", mean_reward, step=self.num_timesteps)
+            if std_reward is not None:
+                mlflow.log_metric("reward_std", std_reward, step=self.num_timesteps)
+            if self.reward_hook is not None:
+                self.reward_hook(self.num_timesteps, mean_reward)
+        return True
+
+
+class SaveBestModelCallback(BaseCallback):
+    def __init__(self, run_path: str, verbose: int = 0):
+        super().__init__(verbose)
+        self.run_path = run_path
+        self._artifact_warning_emitted = False
+
+    def _on_step(self) -> bool:
+        if self._artifact_warning_emitted:
+            return True
+        try:
+            log_model(self.run_path)
+        except ArtifactUploadError as exc:
+            self._artifact_warning_emitted = True
+            if self.verbose > 0:
+                print(f"[MLflow] {exc}")
         return True
 
 
@@ -156,6 +196,42 @@ MLFLOW_URI = "http://158.39.200.135:8885"
 mlflow.set_tracking_uri(MLFLOW_URI)
 mlflow.set_experiment(Repo(".").active_branch.name)
 client = mlflow.MlflowClient()
+
+
+def get_rewards_and_timesteps_from_batch(
+    batch_run_id: str,
+) -> tuple[list[list[float]], list[list[int]], list[list[float]]]:
+    parent_run = client.get_run(batch_run_id)
+    experiment_id = parent_run.info.experiment_id
+    finished_runs = client.search_runs(
+        [experiment_id],
+        filter_string=(f'tags.mlflow.parentRunId = "{batch_run_id}"'),
+        order_by=["attributes.start_time ASC"],
+        max_results=10000,
+    )
+
+    trainable_params = []
+    for run in finished_runs:
+        raw = run.data.params.get("trainable_params")
+        if raw is None:
+            raw = run.data.params.get("trainable_parameters")
+        try:
+            trainable_params.append(float(raw) if raw is not None else 0.0)
+        except (TypeError, ValueError):
+            trainable_params.append(0.0)
+
+    metric_histories = [
+        client.get_metric_history(run.info.run_id, "reward") for run in finished_runs
+    ]
+
+    rewards = [[entry.value for entry in history] for history in metric_histories]
+    timesteps = [[entry.step for entry in history] for history in metric_histories]
+    timesteps_times_trainable = [
+        [step * trainable_params[idx] for step in history_steps]
+        for idx, history_steps in enumerate(timesteps)
+    ]
+
+    return rewards, timesteps, timesteps_times_trainable
 
 
 def get_rewards_and_timesteps(
@@ -183,14 +259,15 @@ def get_rewards_and_timesteps(
 
     return rewards, timesteps
 
+
 def get_trainable_parameters(model: BaseAlgorithm | None = None) -> int:
     """Get the number of trainable parameters in a model.
-    
+
     Parameters
     ----------
     model : BaseAlgorithm | None
         The model to count trainable parameters for.
-        
+
     Returns
     -------
     int
@@ -200,12 +277,13 @@ def get_trainable_parameters(model: BaseAlgorithm | None = None) -> int:
         return 0
     return sum(p.numel() for p in model.policy.parameters() if p.requires_grad)
 
+
 def log_model(
     run_folder: str,
     path: str | None = None,
     model: PPO | None = None,
     mt1_name: str | None = None,
-    render_best: bool = False,
+    render: bool = False,
 ):
     """
     Save and log the current model and run artifacts to MLflow.
@@ -225,17 +303,28 @@ def log_model(
     mt1_name : str | None
         Optional MT1 task name required for GIF rendering.
     """
-    if render_best and mt1_name:
+    if render and mt1_name:
         best_model_path = Path(run_folder) / "best_model.zip"
         if best_model_path.exists():
             best_model = PPO.load(str(best_model_path))
             render_gif(mt1_name, best_model, str(best_model_path.with_suffix(".gif")))
     if model and path and mt1_name:
         model.save(path)
-        render_gif(mt1_name, model, path + ".gif")
-    mlflow.log_artifacts(run_folder)
+        if render:
+            render_gif(mt1_name, model, path + ".gif")
+    try:
+        mlflow.log_artifacts(run_folder)
+    except (MlflowException, OSError) as exc:
+        raise ArtifactUploadError(
+            f"Failed to upload artifacts from '{run_folder}': {exc}"
+        ) from exc
     if model:
-        mlflow.log_metric("timesteps", model.num_timesteps)
+        try:
+            mlflow.log_metric("timesteps", model.num_timesteps)
+        except (MlflowException, OSError) as exc:
+            raise ArtifactUploadError(
+                f"Failed to log 'timesteps' metric for run '{mt1_name or run_folder}': {exc}"
+            ) from exc
 
 
 def first_match(strings: list[str], substring: str) -> str | None:
@@ -345,7 +434,6 @@ def load_model(
         artifact = first_match(artifacts, mt1_name)  # type: ignore
     assert artifact, f"{artifact}, {artifacts}, use_best: {use_best}"
 
-    print(f"using {artifact_path + artifact}")
     if env:
         model = PPO.load(artifact_path + artifact, env=env)
     else:

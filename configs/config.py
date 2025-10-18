@@ -1,10 +1,12 @@
 from __future__ import annotations
-
 from copy import deepcopy
 from datetime import datetime
 from importlib import import_module
+import os
 from pathlib import Path
 from typing import Any, Optional
+
+import secrets
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -39,20 +41,24 @@ _MODEL_DEFAULTS = _DEFAULTS["model"]
 _TRAINING_DEFAULTS = _DEFAULTS["training"]
 
 
-class CalbackInfo(BaseModel):
+class CallbackInfo(BaseModel):
     """Callback-related configuration."""
 
     model_config = ConfigDict(validate_assignment=True)
 
-    calback_freq: int = Field(default=_CALLBACK_DEFAULTS["calback_freq"], ge=1)
+    callback_freq: int = Field(default=_CALLBACK_DEFAULTS["calback_freq"], ge=1)
     mlflow_multiplier: int = Field(default=_CALLBACK_DEFAULTS["mlflow_multiplier"])
     success_multiplier: int = Field(default=_CALLBACK_DEFAULTS["success_multiplier"])
     success_threshold: float = Field(default=_CALLBACK_DEFAULTS["success_threshold"])
     success_eval_episodes: int = Field(
         default=_CALLBACK_DEFAULTS["success_eval_episodes"]
     )
+    stop_on_success: bool = Field(default=_CALLBACK_DEFAULTS["stop_on_success"])
     render_end_only: bool = Field(default=_CALLBACK_DEFAULTS["render_end_only"])
     n_eval_episodes: int = Field(default=_CALLBACK_DEFAULTS["n_eval_episodes"], ge=1)
+    live_reward_plot: bool = Field(
+        default=_CALLBACK_DEFAULTS.get("live_reward_plot", False)
+    )
 
 
 class LoraInfo(BaseModel):
@@ -76,10 +82,18 @@ class ModelInfo(BaseModel):
     verbose: int = Field(default=_MODEL_DEFAULTS["verbose"], ge=0)
     n_threads: int = Field(default=_MODEL_DEFAULTS["n_threads"], ge=1)
     n_steps: int = Field(default=_MODEL_DEFAULTS["n_steps"], ge=1)
+    n_epochs: int = Field(default=_MODEL_DEFAULTS["n_epochs"], ge=1)
     batch_size: int = Field(default=_MODEL_DEFAULTS["batch_size"], ge=1)
+    learning_rate: float = Field(default=float(_MODEL_DEFAULTS["learning_rate"]), gt=0)
     repeat_steps: int = Field(default=_MODEL_DEFAULTS["repeat_steps"])
     use_sde: bool = Field(default=_MODEL_DEFAULTS["use_sde"])
     ent_coef: float = Field(default=_MODEL_DEFAULTS["ent_coef"])
+    clip_range: float = Field(default=_MODEL_DEFAULTS["clip_range"], gt=0)
+    gae_lambda: float = Field(default=_MODEL_DEFAULTS["gae_lambda"], ge=0, le=1)
+    gamma: float = Field(default=_MODEL_DEFAULTS["gamma"], gt=0)
+    vf_coef: float = Field(default=_MODEL_DEFAULTS["vf_coef"], ge=0)
+    max_grad_norm: float = Field(default=_MODEL_DEFAULTS["max_grad_norm"], gt=0)
+    normalize_advantage: bool = Field(default=_MODEL_DEFAULTS["normalize_advantage"])
 
     @model_validator(mode="after")
     def _nullify_ent_coef_for_sde(self) -> ModelInfo:
@@ -93,6 +107,15 @@ class ModelInfo(BaseModel):
         object.__setattr__(self, "n_steps", adjusted_steps)
         return self
 
+    @model_validator(mode="after")
+    def _resolve_policy_kwargs(self) -> ModelInfo:
+        policy_kwargs = dict(self.policy_kwargs)
+        activation = policy_kwargs.get("activation_fn")
+        if isinstance(activation, str):
+            policy_kwargs["activation_fn"] = _resolve_attr(activation)
+            object.__setattr__(self, "policy_kwargs", policy_kwargs)
+        return self
+
 
 class TrainingInfo(BaseModel):
     """Top-level training configuration."""
@@ -101,14 +124,18 @@ class TrainingInfo(BaseModel):
 
     mt1_name: str = _TRAINING_DEFAULTS["mt1_name"]
     run_name: Optional[str] = _TRAINING_DEFAULTS["run_name"]
+    run_folder: Optional[str] = None
     model_folder: str = _TRAINING_DEFAULTS["model_folder"]
-    timesteps: int | float | str = Field(default=_TRAINING_DEFAULTS["timesteps"], gt=0)
+    timesteps: int | float | str = Field(default=_TRAINING_DEFAULTS["timesteps"])
     run_id: Optional[str] = Field(default=_TRAINING_DEFAULTS["run_id"])
-    callback: CalbackInfo = Field(default_factory=CalbackInfo)
+    callback: CallbackInfo = Field(default_factory=CallbackInfo)
     model: ModelInfo = Field(default_factory=ModelInfo)
     lora: Optional[LoraInfo] = Field(default_factory=LoraInfo)
     use_lora: bool = Field(default=_TRAINING_DEFAULTS["use_lora"])
     seed: int = Field(default=_TRAINING_DEFAULTS["seed"])
+    vec_normalize: bool = Field(default=_TRAINING_DEFAULTS["vec_normalize"])
+    render: bool = Field(default=_TRAINING_DEFAULTS["render"])
+    use_best: bool = Field(default=_TRAINING_DEFAULTS["use_best"])
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:
@@ -140,4 +167,19 @@ class TrainingInfo(BaseModel):
     def _disable_lora(self) -> TrainingInfo:
         if not self.use_lora:
             object.__setattr__(self, "lora", None)
+        return self
+
+    @model_validator(mode="after")
+    def _assign_random_seed(self) -> TrainingInfo:
+        if self.seed == -1:
+            object.__setattr__(self, "seed", secrets.randbits(32))
+        return self
+
+    @model_validator(mode="after")
+    def _set_run_folder(self) -> TrainingInfo:
+        object.__setattr__(
+            self,
+            "run_folder",
+            os.path.join(self.model_folder, self.run_name),  # type: ignore
+        )
         return self
