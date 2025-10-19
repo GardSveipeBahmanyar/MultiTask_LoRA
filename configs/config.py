@@ -30,6 +30,19 @@ def _policy_kwargs_factory() -> dict[str, Any]:
     activation = policy_kwargs.get("activation_fn")
     if isinstance(activation, str):
         policy_kwargs["activation_fn"] = _resolve_attr(activation)
+    opt_cls = policy_kwargs.get("optimizer_class")
+    if isinstance(opt_cls, str):
+        path = opt_cls.strip()
+        try:
+            if "." in path:
+                resolved = _resolve_attr(path)
+            else:  # short name from torch.optim
+                import torch  # local import
+                resolved = getattr(torch.optim, path)
+        except Exception as exc:  # pragma: no cover
+            msg = f"Invalid optimizer_class '{opt_cls}': {exc}"
+            raise ValueError(msg) from exc
+        policy_kwargs["optimizer_class"] = resolved
     return policy_kwargs
 
 
@@ -80,6 +93,7 @@ class ModelInfo(BaseModel):
     repeat_steps: int = Field(default=_MODEL_DEFAULTS["repeat_steps"])
     use_sde: bool = Field(default=_MODEL_DEFAULTS["use_sde"])
     ent_coef: float = Field(default=_MODEL_DEFAULTS["ent_coef"])
+    learning_rate: float | int | str = Field(default=_MODEL_DEFAULTS.get("learning_rate", 3e-4))
 
     @model_validator(mode="after")
     def _nullify_ent_coef_for_sde(self) -> ModelInfo:
@@ -124,6 +138,55 @@ class ModelInfo(BaseModel):
             except Exception as exc:  # pragma: no cover - defensive
                 msg = f"Invalid policy '{self.policy}': {exc}"
                 raise ValueError(msg) from exc
+        return self
+
+    @model_validator(mode="after")
+    def _resolve_optimizer(self) -> ModelInfo:
+        # Resolve optimizer_class in policy_kwargs when provided as a string in overrides
+        pk = self.policy_kwargs or {}
+        opt = pk.get("optimizer_class")
+        if isinstance(opt, str):
+            path = opt.strip()
+            try:
+                if "." in path:
+                    resolved = _resolve_attr(path)
+                else:
+                    import torch  # local import
+                    resolved = getattr(torch.optim, path)
+            except Exception as exc:  # pragma: no cover
+                msg = f"Invalid optimizer_class '{opt}': {exc}"
+                raise ValueError(msg) from exc
+            pk["optimizer_class"] = resolved
+            object.__setattr__(self, "policy_kwargs", pk)
+        return self
+
+    @field_validator("learning_rate", mode="before")
+    @classmethod
+    def _coerce_lr(cls, v: Any) -> Any:
+        if isinstance(v, (int, float)):
+            return float(v)
+        if isinstance(v, str):
+            s = v.strip().replace("_", "")
+            try:
+                return float(s)
+            except Exception:
+                return v
+        return v
+
+    @model_validator(mode="after")
+    def _validate_lr(self) -> ModelInfo:
+        lr = self.learning_rate
+        if isinstance(lr, str):
+            # last-ditch attempt
+            try:
+                lr = float(lr)
+            except Exception as exc:
+                raise ValueError(f"Invalid learning_rate '{self.learning_rate}'") from exc
+        if not isinstance(lr, (int, float)):
+            raise ValueError(f"learning_rate must be numeric; got {type(lr)}")
+        if float(lr) <= 0:
+            raise ValueError(f"learning_rate must be > 0; got {lr}")
+        object.__setattr__(self, "learning_rate", float(lr))
         return self
 
 
