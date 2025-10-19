@@ -1,0 +1,5 @@
+model:
+  ent_coef: 0.001
+
+training:
+  run_name: "ent_coef-0.001"

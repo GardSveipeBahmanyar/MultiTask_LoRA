@@ -1,0 +1,8 @@
+model:
+  policy_kwargs:
+    optimizer_class: torch.optim.AdamW
+    optimizer_kwargs:
+      weight_decay: 0.1
+
+training:
+  run_name: "wd-0.1"

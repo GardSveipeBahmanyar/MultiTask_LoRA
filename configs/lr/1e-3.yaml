@@ -1,0 +1,5 @@
+model:
+  learning_rate: 1e-3
+
+training:
+  run_name: "lr-1e-3"
