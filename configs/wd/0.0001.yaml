@@ -6,7 +6,7 @@ model:
       vf: [400, 400]
     optimizer_class: torch.optim.AdamW
     optimizer_kwargs:
-      weight_decay: 0.1
+      weight_decay: 0.0001
 
 training:
-  run_name: "wd-0.1"
+  run_name: "wd-0.0001"
