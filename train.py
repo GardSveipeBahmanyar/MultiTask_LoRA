@@ -138,6 +138,7 @@ def train(
         success_threshold=callback_info.success_threshold,
         verbose=model_info.verbose,
         deterministic=True,
+        use_rollout_success=callback_info.use_rollout_success,
     )
     callbacks = [
         RenderGifCallback(
@@ -147,7 +148,7 @@ def train(
             enabled=not callback_info.render_end_only,
             verbose=model_info.verbose,
         ),
-        eval_callback,
+        # eval_callback,
         success_callback,
         MLflowCallback(
             run_path=run_folder,
@@ -220,8 +221,8 @@ def train(
             buffer_cls = model.rollout_buffer_class or type(model.rollout_buffer)
             model.rollout_buffer = buffer_cls(
                 model.n_steps,
-                model.observation_space,
-                model.action_space,
+                model.observation_space,  # type: ignore[arg-type]
+                model.action_space,  # type: ignore[arg-type]
                 device=model.device,
                 gamma=model.gamma,
                 gae_lambda=model.gae_lambda,

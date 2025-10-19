@@ -66,6 +66,7 @@ class CalbackInfo(BaseModel):
     )
     render_end_only: bool = Field(default=_CALLBACK_DEFAULTS["render_end_only"])
     n_eval_episodes: int = Field(default=_CALLBACK_DEFAULTS["n_eval_episodes"], ge=1)
+    use_rollout_success: bool = Field(default=_CALLBACK_DEFAULTS.get("use_rollout_success", False))
 
 
 class LoraInfo(BaseModel):
