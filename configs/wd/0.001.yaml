@@ -1,5 +1,9 @@
 model:
   policy_kwargs:
+    activation_fn: torch.nn.Tanh
+    net_arch:
+      pi: [400, 400, 400, 400]
+      vf: [400, 400]
     optimizer_class: torch.optim.AdamW
     optimizer_kwargs:
       weight_decay: 0.001
