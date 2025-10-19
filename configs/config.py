@@ -6,7 +6,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
 
 import yaml
 
@@ -93,6 +93,39 @@ class ModelInfo(BaseModel):
         object.__setattr__(self, "n_steps", adjusted_steps)
         return self
 
+    @model_validator(mode="after")
+    def _resolve_activation_fn(self) -> ModelInfo:
+        # Ensure activation_fn is a callable even when provided via overrides as a string
+        pk = self.policy_kwargs or {}
+        act = pk.get("activation_fn")
+        if isinstance(act, str):
+            path = act.strip()
+            try:
+                if "." in path:
+                    resolved = _resolve_attr(path)
+                else:
+                    # Try torch.nn short name, e.g., "ReLU", "Tanh", etc.
+                    import torch  # local import to avoid hard dependency at import time
+                    resolved = getattr(torch.nn, path)
+            except Exception as exc:  # pragma: no cover - defensive
+                msg = f"Invalid activation_fn '{act}': {exc}"
+                raise ValueError(msg) from exc
+            pk["activation_fn"] = resolved
+            object.__setattr__(self, "policy_kwargs", pk)
+        return self
+
+    @model_validator(mode="after")
+    def _resolve_policy(self) -> ModelInfo:
+        # Allow dotted import path for policy in overrides
+        if isinstance(self.policy, str) and "." in self.policy:
+            try:
+                resolved = _resolve_attr(self.policy)
+                object.__setattr__(self, "policy", resolved)
+            except Exception as exc:  # pragma: no cover - defensive
+                msg = f"Invalid policy '{self.policy}': {exc}"
+                raise ValueError(msg) from exc
+        return self
+
 
 class TrainingInfo(BaseModel):
     """Top-level training configuration."""
@@ -108,7 +141,7 @@ class TrainingInfo(BaseModel):
     model: ModelInfo = Field(default_factory=ModelInfo)
     lora: Optional[LoraInfo] = Field(default_factory=LoraInfo)
     use_lora: bool = Field(default=_TRAINING_DEFAULTS["use_lora"])
-    seed: int = Field(default=_TRAINING_DEFAULTS["seed"])
+    seed: Optional[int] = Field(default=_TRAINING_DEFAULTS["seed"])
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:
@@ -117,6 +150,20 @@ class TrainingInfo(BaseModel):
         if not self.run_name:
             object.__setattr__(self, "run_name", self.mt1_name)
         return self
+
+    @field_validator("timesteps", mode="before")
+    @classmethod
+    def _coerce_timesteps(cls, v: Any) -> Any:
+        # Accept numeric, or strings like "2e6" or "2_000_000" and coerce to float first
+        if isinstance(v, (int, float)):
+            return v
+        if isinstance(v, str):
+            sanitized = v.strip().replace("_", "")
+            try:
+                return float(sanitized)
+            except Exception:
+                return v  # Let later validators raise a clearer error
+        return v
 
     @model_validator(mode="after")
     def _set_timesteps(self) -> TrainingInfo:
