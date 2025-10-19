@@ -1,0 +1,9 @@
+model:
+  policy_kwargs:
+    activation_fn: torch.nn.Tanh
+    net_arch:
+      pi: [400, 400, 400]
+      vf: [400, 400]
+
+training:
+  run_name: "400x3"

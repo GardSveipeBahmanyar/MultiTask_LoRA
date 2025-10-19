@@ -2,7 +2,7 @@ callback:
   calback_freq: 5000
   mlflow_multiplier: 1
   success_multiplier: 1
-  success_threshold: 0.2
+  success_threshold: 0.8
   success_eval_episodes: 50
   use_rollout_success: true
   render_end_only: true
