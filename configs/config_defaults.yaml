@@ -1,6 +1,6 @@
 callback:
   calback_freq: 5000
-  mlflow_multiplier: 1
+  mlflow_multiplier: 2
   success_multiplier: 10
   success_threshold: 0.8
   success_eval_episodes: 50
@@ -22,10 +22,10 @@ model:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
   device: cpu
-  learning_rate: 2e-4
+  learning_rate: 1e-4
   n_steps: 8192
-  batch_size: 64
-  n_epochs: 10
+  batch_size: 128
+  n_epochs: 5
   gamma: 0.99
   gae_lambda: 0.95
   n_threads: 4
@@ -35,18 +35,18 @@ model:
   use_sde: false
   normalize_advantage: true
   clip_range: 0.2
-  verbose: 0
+  verbose: 1
   repeat_steps: 1
 
 
   
 training:
-  mt1_name: drawer-close-v3
+  mt1_name: pick-place-v3
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 2e6
-  run_id: 342547b2d489417697f0c6dc2e9e854b
+  timesteps: 1e7
+  run_id: null
   use_lora: false
   seed: -1
   vec_normalize: false

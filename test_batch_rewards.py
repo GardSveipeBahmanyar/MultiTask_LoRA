@@ -3,14 +3,14 @@ import numpy as np
 
 from train.mlflow_setup import get_rewards_and_timesteps_from_batch
 
-BATCH_RUN_ID = "35d47299a07245aeab49b3fbe09d501f"
-LORA_BATCH_RUN_ID = "564b00e67d6f49c6813b629680b8638f"
+BATCH_RUN_ID = "ff2a9ab65a1b481d8755c28f3e790f52"
+LORA_BATCH_RUN_ID = "cee2e670edc144508fe54f98753a1df6"
 
 
 def _compute_mean_and_band(
     batch_run_id: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    rewards, _, timesteps = get_rewards_and_timesteps_from_batch(batch_run_id)
+    rewards, timesteps, _ = get_rewards_and_timesteps_from_batch(batch_run_id)
 
     step_arrays = [
         np.asarray(steps, dtype=float) for steps in timesteps if len(steps) > 0

@@ -44,7 +44,7 @@ class SuccessEntropyCallback(BaseCallback):
         success_rate = self._evaluate_success_rate()
         self.logger.record("eval/success_rate", success_rate)
         mlflow.log_metric("success_rate", success_rate, step=self.num_timesteps)
-        self._maybe_disable_entropy(success_rate)
+        # self._maybe_disable_entropy(success_rate)
         if isinstance(self.model, PPO):
             mlflow.log_metric("ent_coef", self.model.ent_coef, step=self.num_timesteps)
         if self.verbose:

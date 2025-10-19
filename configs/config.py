@@ -180,6 +180,6 @@ class TrainingInfo(BaseModel):
         object.__setattr__(
             self,
             "run_folder",
-            os.path.join(self.model_folder, self.run_name),  # type: ignore
+            os.path.join(self.model_folder, self.run_name, datetime.now()),  # type: ignore
         )
         return self
