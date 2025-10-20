@@ -2,12 +2,10 @@ import os
 import warnings
 from datetime import datetime
 from typing import Any, Optional
-from stable_baselines3.common.policies import ActorCriticPolicy
 import gymnasium as gym
 import metaworld  # noqa: F401
 import mlflow
 from stable_baselines3 import PPO
-from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.vec_env import VecEnv
 
 from stable_baselines3.common.env_util import make_vec_env
@@ -71,7 +69,7 @@ def get_envs(
     )
 
     if use_vec_normalize:
-        venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0)
+        venv = VecNormalize(venv)
 
     evalenv = make_vec_env(
         make_single,
@@ -81,8 +79,6 @@ def get_envs(
     if use_vec_normalize:
         evalenv = VecNormalize(
             evalenv,
-            norm_obs=True,
-            norm_reward=True,
             training=False,
         )
         evalenv.obs_rms = venv.obs_rms  # type: ignore
@@ -116,7 +112,7 @@ def train(
         training_info, callback_info, evalenv, progress_queue, progress_id
     )
 
-    model: BaseAlgorithm
+    model: PPO
 
     if lora_info is not None:
         if not training_info.run_id:
@@ -227,12 +223,12 @@ def train(
                     render=training_info.render,
                 )
             except ArtifactUploadError as exc:
-                message = (
-                    f"MLflow artifact upload warning for '{training_info.mt1_name}': {exc}"
-                )
+                message = f"MLflow artifact upload warning for '{training_info.mt1_name}': {exc}"
                 if progress_queue is not None and progress_id is not None:
                     try:
-                        progress_queue.put((progress_id, "warning", message), block=False)
+                        progress_queue.put(
+                            (progress_id, "warning", message), block=False
+                        )
                     except Exception:
                         pass
                 elif model.verbose:

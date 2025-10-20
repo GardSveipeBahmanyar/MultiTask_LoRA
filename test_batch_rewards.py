@@ -10,7 +10,7 @@ LORA_BATCH_RUN_ID = "cee2e670edc144508fe54f98753a1df6"
 def _compute_mean_and_band(
     batch_run_id: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    rewards, timesteps, _ = get_rewards_and_timesteps_from_batch(batch_run_id)
+    rewards, _, timesteps = get_rewards_and_timesteps_from_batch(batch_run_id)
 
     step_arrays = [
         np.asarray(steps, dtype=float) for steps in timesteps if len(steps) > 0
