@@ -27,4 +27,4 @@ model:
 
 training:
   run_name: "viljen"
-  vec_normalize: true
+  vec_normalize: false

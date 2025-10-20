@@ -1,0 +1,6 @@
+model:
+  n_steps: 16384
+  n_epochs: 8
+
+training:
+  run_name: "8_16k"

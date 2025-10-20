@@ -1,0 +1,17 @@
+model:
+  policy_kwargs:
+    activation_fn: torch.nn.Relu
+    net_arch:
+      pi: [400, 400, 400]
+      vf: [400, 400, 400]
+    optimizer_class: torch.optim.AdamW
+    optimizer_kwargs:
+      weight_decay: 0.0001
+    ent_coef: 0.0001
+    clip_range: 0.2
+    gae_lambda: 0.95
+    vf_coef: 0.5
+
+
+training:
+  run_name: "viljen"

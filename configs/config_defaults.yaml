@@ -20,38 +20,33 @@ lora:
 model:
   policy: MlpPolicy
   policy_kwargs:
-    activation_fn: torch.nn.CELU
+    activation_fn: torch.nn.ReLU
     net_arch:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
-    optimizer_class: torch.optim.Adam
-    optimizer_kwargs:
-      weight_decay: 0.0
   device: cpu
-  learning_rate: 2e-4
-  n_steps: 8192
-  batch_size: 64
-  n_epochs: 10
-  gamma: 0.99
-  gae_lambda: 0.95
+  verbose: 1
   n_threads: 4
-  ent_coef: 0.001
-  vf_coef: 0.5
-  max_grad_norm: 0.5
-  use_sde: false
-  normalize_advantage: true
-  clip_range: 0.2
-  verbose: 0
+  n_steps: 8192
+  n_epochs: 4
+  batch_size: 256
+  learning_rate: 0.0001
   repeat_steps: 1
+  use_sde: false
+  ent_coef: 0.008
+  clip_range: 0.15
+  gae_lambda: 0.95
+  gamma: 0.99
+  vf_coef: 0.4
+  max_grad_norm: 0.5
+  normalize_advantage: true
 
-
-  
 training:
   mt1_name: pick-place-v3
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 3e6
+  timesteps: 4e6
   run_id: null
   use_lora: false
   seed: 5490
