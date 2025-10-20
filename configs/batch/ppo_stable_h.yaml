@@ -1,6 +1,0 @@
-model:
-  learning_rate: 1e-4
-  batch_size: 512
-  n_epochs: 3
-  clip_range: 0.12
-  max_grad_norm: 0.4

@@ -1,6 +1,0 @@
-model:
-  learning_rate: 1e-4
-  batch_size: 256
-  n_epochs: 4
-  clip_range: 0.15
-  vf_coef: 0.3
