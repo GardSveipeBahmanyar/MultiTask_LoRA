@@ -1,5 +1,0 @@
-model:
-  batch_size: 64
-
-training:
-  run_name: "batch_size-64"

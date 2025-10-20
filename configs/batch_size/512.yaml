@@ -1,0 +1,5 @@
+model:
+  batch_size: 512
+
+training:
+  run_name: "batch_size-512"
