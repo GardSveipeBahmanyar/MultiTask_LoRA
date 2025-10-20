@@ -1,8 +1,0 @@
-model:
-  policy_kwargs:
-    net_arch:
-     pi: [800, 800]
-     vf: [800, 800]
-
-training:
-  run_name: "net_arch-800x2"

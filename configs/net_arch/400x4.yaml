@@ -1,8 +1,0 @@
-model:
-  policy_kwargs:
-    net_arch:
-     pi: [400, 400, 400, 400]
-     vf: [400, 400, 400, 400]
-
-training:
-  run_name: "net_arch-400x4"
