@@ -1,6 +1,6 @@
 callback:
   calback_freq: 5000
-  mlflow_multiplier: 1
+  mlflow_multiplier: 2
   success_multiplier: 10
   success_threshold: 0.8
   success_eval_episodes: 50
@@ -8,6 +8,9 @@ callback:
   render_end_only: true
   n_eval_episodes: 5
   live_reward_plot: false
+  reward_from_rollout: true
+  use_rollout_success: true
+  eval_enabled: false
 
 lora:
   lora_rank: 8
@@ -21,6 +24,9 @@ model:
     net_arch:
       pi: [400, 400, 400]
       vf: [400, 400, 400]
+    optimizer_class: torch.optim.Adam
+    optimizer_kwargs:
+      weight_decay: 0.0
   device: cpu
   learning_rate: 2e-4
   n_steps: 8192
@@ -41,14 +47,14 @@ model:
 
   
 training:
-  mt1_name: drawer-close-v3
+  mt1_name: pick-place-v3
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 2e6
+  timesteps: 3e6
   run_id: null
   use_lora: false
-  seed: -1
-  vec_normalize: false
+  seed: 5490
+  vec_normalize: true
   render: false
   use_best: false

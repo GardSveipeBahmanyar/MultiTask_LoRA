@@ -1,7 +1,6 @@
 import os
 from stable_baselines3.common.vec_env import VecEnv
 from typing import Any, List
-from configs.config import TrainingInfo, CallbackInfo
 from stable_baselines3.common.callbacks import (
     BaseCallback,
     CallbackList,
@@ -10,6 +9,7 @@ from stable_baselines3.common.callbacks import (
 import queue as queue_lib
 from train.live_plot import LiveRewardPlotCallback
 from train.mlflow_setup import MLflowCallback, SaveBestModelCallback
+import mlflow
 from train.render_gif import RenderGifCallback
 from train.success_calback import SuccessEntropyCallback
 
@@ -48,12 +48,57 @@ class _ProgressCallback(BaseCallback):
 
 
 def get_callbacks(
-    training_info: TrainingInfo,
-    callback_info: CallbackInfo,
+    training_info: Any,
+    callback_info: Any,
     evalenv: VecEnv,
     progress_queue,
     progress_id: str | None,
 ) -> BaseCallback:
+    class _RolloutRewardLogger(BaseCallback):
+        """Logs rollout-based episodic rewards to MLflow as 'reward'.
+
+        Tracks per-env episode returns from training rollouts and logs the
+        mean over a small window of recently completed episodes using
+        the current num_timesteps as the metric step.
+        """
+
+        def __init__(self, n_envs: int, window: int = 5, hook=None) -> None:
+            super().__init__()
+            self._returns = [0.0 for _ in range(max(1, int(n_envs)))]
+            self._recent: list[float] = []
+            self._window = max(1, int(window))
+            self._hook = hook
+
+        def _on_step(self) -> bool:
+            rewards = self.locals.get("rewards")
+            dones = self.locals.get("dones")
+            if rewards is None or dones is None:
+                return True
+            try:
+                n_envs = len(rewards)
+            except Exception:
+                return True
+            if n_envs != len(self._returns):
+                if n_envs > len(self._returns):
+                    self._returns.extend([0.0] * (n_envs - len(self._returns)))
+                else:
+                    self._returns = self._returns[:n_envs]
+            for i in range(n_envs):
+                self._returns[i] += float(rewards[i])
+                if bool(dones[i]):
+                    self._recent.append(self._returns[i])
+                    if len(self._recent) > self._window:
+                        self._recent = self._recent[-self._window :]
+                    self._returns[i] = 0.0
+            if self._recent:
+                mean_return = sum(self._recent) / len(self._recent)
+                mlflow.log_metric("reward", mean_return, step=self.num_timesteps)
+                if self._hook is not None:
+                    try:
+                        self._hook(self.num_timesteps, mean_return)
+                    except Exception:
+                        pass
+            return True
     callbacks: List[BaseCallback] = [
         RenderGifCallback(
             mt1_name=training_info.mt1_name,
@@ -68,10 +113,12 @@ def get_callbacks(
         LiveRewardPlotCallback() if callback_info.live_reward_plot else None
     )
 
+    # Choose reward source based on config: rollout vs eval
+    use_rollout_reward = getattr(callback_info, "reward_from_rollout", True)
     mlflow_callback = MLflowCallback(
         log_every=max(1, callback_info.mlflow_multiplier),
         run_path=training_info.run_folder,
-        eval_env=evalenv,
+        eval_env=None if use_rollout_reward else evalenv,
         n_eval_episodes=callback_info.n_eval_episodes,
         reward_hook=live_plot_callback.push_reward if live_plot_callback else None,
     )
@@ -94,8 +141,20 @@ def get_callbacks(
         callback_on_new_best=SaveBestModelCallback(training_info.run_folder),  # type: ignore
         verbose=0,
     )
-    mlflow_callback.attach_eval_callback(eval_callback)
+    # Attach eval rewards only if not using rollout rewards
+    if not use_rollout_reward:
+        mlflow_callback.attach_eval_callback(eval_callback)
     callbacks.append(eval_callback)
+
+    # Add rollout reward logging only when configured
+    if use_rollout_reward:
+        callbacks.append(
+            _RolloutRewardLogger(
+                n_envs=getattr(evalenv, "num_envs", 1),
+                window=callback_info.n_eval_episodes,
+                hook=live_plot_callback.push_reward if live_plot_callback else None,
+            )
+        )
 
     success_callback = SuccessEntropyCallback(
         eval_env=evalenv,

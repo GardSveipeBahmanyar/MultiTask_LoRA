@@ -217,8 +217,6 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         default=str(Path(__file__).resolve().parent / "configs" / "batch"),
         help="Directory containing YAML configs (default: configs/batch).",
     )
-    args = parser.parse_args()
-    
     return parser
 
 
@@ -227,13 +225,15 @@ def main(args: argparse.Namespace | None = None) -> None:
     if args is None:
         args = _build_argument_parser().parse_args()
 
-    if not BATCH_DIR.exists():
-        msg = f"Batch config directory not found: {BATCH_DIR}"
+    # Resolve config directory from CLI (fallback to default if not provided)
+    config_dir = Path(args.config_dir).resolve() if getattr(args, "config_dir", None) else BATCH_DIR
+    if not config_dir.exists():
+        msg = f"Batch config directory not found: {config_dir}"
         raise FileNotFoundError(msg)
 
-    config_paths = list(_iter_config_paths(BATCH_DIR))
+    config_paths = list(_iter_config_paths(config_dir))
     if not config_paths:
-        print("No YAML configs found in configs/batch; nothing to do.")
+        print(f"No YAML configs found in {config_dir}; nothing to do.")
         return
 
     valid_items: list[tuple[Path, TrainingInfo]] = []

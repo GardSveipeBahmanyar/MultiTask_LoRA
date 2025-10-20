@@ -85,10 +85,14 @@ def dump_info(info: TrainingInfo) -> dict[str, Any]:
         "model": info_dict.get("model"),
         "training": training_section,
     }
-    yaml_path.write_text(
-        yaml.safe_dump(_stringify_nested(yaml_data), sort_keys=False),
-        encoding="utf-8",
-    )
+    yaml_text = yaml.safe_dump(_stringify_nested(yaml_data), sort_keys=False)
+    yaml_path.write_text(yaml_text, encoding="utf-8")
+    # Upload the config snapshot immediately so it shows up even if training fails early
+    try:
+        mlflow.log_artifact(str(yaml_path))
+    except Exception:
+        # Non-fatal: final artifact sync at end of training will try again
+        pass
     return info_dict
 
 
