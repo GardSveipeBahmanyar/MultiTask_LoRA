@@ -40,4 +40,4 @@ training:
   timesteps: 2e6
   run_id: null
   use_lora: false
-  seed: null
+  seed: 5490
