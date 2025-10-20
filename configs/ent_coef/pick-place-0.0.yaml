@@ -1,0 +1,5 @@
+model:
+  ent_coef: 0.0
+
+training:
+  run_name: "pick-place-0.0"

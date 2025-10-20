@@ -2,4 +2,4 @@ model:
   ent_coef: 0.01
 
 training:
-  run_name: "ent_coef-0.01"
+  run_name: "pick-place-0.01"

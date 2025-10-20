@@ -1,0 +1,6 @@
+model:
+  ent_coef: 0.01
+
+training:
+  run_name: "pick-place-0.01"
+  mt1_name: drawer-open-v3
