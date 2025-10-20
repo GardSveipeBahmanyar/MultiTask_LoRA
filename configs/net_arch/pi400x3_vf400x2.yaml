@@ -5,5 +5,5 @@ model:
       pi: [400, 400, 400]
       vf: [400, 400]
 
-  training:
-    run_name: "pi400x3_vf400x2"
+training:
+  run_name: "pi400x3_vf400x2"
