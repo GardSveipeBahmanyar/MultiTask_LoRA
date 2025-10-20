@@ -95,6 +95,34 @@ class ModelInfo(BaseModel):
     use_sde: bool = Field(default=_MODEL_DEFAULTS["use_sde"])
     ent_coef: float = Field(default=_MODEL_DEFAULTS["ent_coef"])
     learning_rate: float | int | str = Field(default=_MODEL_DEFAULTS.get("learning_rate", 3e-4))
+    clip_range: float | int | str = Field(default=_MODEL_DEFAULTS.get("clip_range", 0.2))
+    @field_validator("clip_range", mode="before")
+    @classmethod
+    def _coerce_clip_range(cls, v: Any) -> Any:
+        if isinstance(v, (int, float)):
+            return float(v)
+        if isinstance(v, str):
+            s = v.strip().replace("_", "")
+            try:
+                return float(s)
+            except Exception:
+                return v
+        return v
+
+    @model_validator(mode="after")
+    def _validate_clip_range(self) -> ModelInfo:
+        cr = self.clip_range
+        if isinstance(cr, str):
+            try:
+                cr = float(cr)
+            except Exception as exc:
+                raise ValueError(f"Invalid clip_range '{self.clip_range}'") from exc
+        if not isinstance(cr, (int, float)):
+            raise ValueError(f"clip_range must be numeric; got {type(cr)}")
+        if float(cr) <= 0:
+            raise ValueError(f"clip_range must be > 0; got {cr}")
+        object.__setattr__(self, "clip_range", float(cr))
+        return self
 
     @model_validator(mode="after")
     def _nullify_ent_coef_for_sde(self) -> ModelInfo:

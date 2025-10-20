@@ -24,6 +24,7 @@ model:
     optimizer_kwargs:
       weight_decay: 0.0
   learning_rate: 3e-4
+  clip_range: 0.2
   device: cpu
   verbose: 0
   n_threads: 1

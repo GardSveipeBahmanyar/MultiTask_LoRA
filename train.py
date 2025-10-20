@@ -70,6 +70,7 @@ def _collect_ppo_kwargs(model_info: ModelInfo) -> dict[str, Any]:
         "batch_size": model_info.batch_size,
         "use_sde": model_info.use_sde,
         "ent_coef": model_info.ent_coef,
+        "clip_range": model_info.clip_range,
     }
 
 
