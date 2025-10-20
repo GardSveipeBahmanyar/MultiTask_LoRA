@@ -1,0 +1,27 @@
+model:
+  policy: MlpPolicy
+  policy_kwargs:
+    activation_fn: torch.nn.ReLU
+    net_arch:
+      pi: [400, 400, 400]
+      vf: [400, 400, 400]
+  device: cpu
+  verbose: 1
+  n_threads: 4
+  n_steps: 8192
+  n_epochs: 4
+  batch_size: 256
+  learning_rate: 0.0001
+  repeat_steps: 1
+  use_sde: false
+  ent_coef: 0.008
+  clip_range: 0.15
+  gae_lambda: 0.95
+  gamma: 0.99
+  vf_coef: 0.4
+  max_grad_norm: 0.5
+  normalize_advantage: true
+
+training:
+  run_name: "samuel"
+  vec_normalize: true
