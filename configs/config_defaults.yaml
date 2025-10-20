@@ -2,7 +2,7 @@ callback:
   calback_freq: 5000
   mlflow_multiplier: 1
   success_multiplier: 1
-  success_threshold: 0.8
+  success_threshold: 0.5
   success_eval_episodes: 50
   use_rollout_success: true
   render_end_only: true
@@ -20,9 +20,9 @@ model:
     net_arch:
       pi: [400, 400, 400, 400]
       vf: [400, 400]
-    optimizer_class: torch.optim.Adam
+    optimizer_class: torch.optim.AdamW
     optimizer_kwargs:
-      weight_decay: 0.0
+      weight_decay: 0.0001
   learning_rate: 3e-4
   device: cpu
   verbose: 0
@@ -31,13 +31,13 @@ model:
   batch_size: 1024
   repeat_steps: 1
   use_sde: false
-  ent_coef: 0.0
+  ent_coef: 0.0001
 
 training:
   mt1_name: pick-place-v3
   run_name: null
   model_folder: models
-  timesteps: 2e6
+  timesteps: 5e6
   run_id: null
   use_lora: false
   seed: 5490
