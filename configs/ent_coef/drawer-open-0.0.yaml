@@ -2,5 +2,5 @@ model:
   ent_coef: 0.0
 
 training:
-  run_name: "pick-place-0.0"
+  run_name: "drawer-open-0.0"
   mt1_name: drawer-open-v3
