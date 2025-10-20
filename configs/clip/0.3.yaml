@@ -1,0 +1,5 @@
+model:
+  clip_range: 0.3
+
+training:
+  run_name: "clip-0.3"
