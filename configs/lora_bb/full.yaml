@@ -1,0 +1,6 @@
+training:
+  mt1_name: basketball-v3
+  run_name: lora_full
+  run_id: 0861ba81ea6c4e5cb430d72f2cfc6675
+  use_lora: false
+  render: true
