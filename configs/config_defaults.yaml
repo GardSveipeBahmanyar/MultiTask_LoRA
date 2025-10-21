@@ -1,6 +1,6 @@
 callback:
   calback_freq: 5000
-  mlflow_multiplier: 5
+  mlflow_multiplier: 10
   success_multiplier: 10
   success_threshold: 0.8
   success_eval_episodes: 50
@@ -10,7 +10,7 @@ callback:
   live_reward_plot: false
   reward_from_rollout: false
   use_rollout_success: true
-  eval_enabled: false
+  eval_enabled: true
 
 lora:
   lora_rank: 8
@@ -20,7 +20,7 @@ lora:
 model:
   policy: MlpPolicy
   policy_kwargs:
-    activation_fn: torch.nn.ReLU
+    activation_fn: torch.nn.Tanh
     net_arch:
       pi: [400, 400, 400]
       vf: [400, 400, 400]

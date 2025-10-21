@@ -5,6 +5,7 @@ from datetime import datetime
 from importlib import import_module
 from pathlib import Path
 from typing import Any, Optional
+import re
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -90,7 +91,6 @@ class CalbackInfo(BaseModel):
         object.__setattr__(self, "callback_freq", value)
         object.__setattr__(self, "calback_freq", value)
         return self
-    reward_from_rollout: bool = Field(default=_CALLBACK_DEFAULTS.get("reward_from_rollout", True))
 
 
 class LoraInfo(BaseModel):
@@ -116,11 +116,12 @@ class ModelInfo(BaseModel):
     n_steps: int = Field(default=_MODEL_DEFAULTS["n_steps"], ge=1)
     n_epochs: int = Field(default=_MODEL_DEFAULTS.get("n_epochs", 10), ge=1)
     batch_size: int = Field(default=_MODEL_DEFAULTS["batch_size"], ge=1)
-    learning_rate: float = Field(default=float(_MODEL_DEFAULTS.get("learning_rate", 3e-4)), gt=0)
+    # Accept either numeric value or SB3 LinearSchedule reference (string)
+    learning_rate: Any = Field(default=_MODEL_DEFAULTS.get("learning_rate", 3e-4))
     repeat_steps: int = Field(default=_MODEL_DEFAULTS["repeat_steps"])
     use_sde: bool = Field(default=_MODEL_DEFAULTS["use_sde"])
     ent_coef: float = Field(default=_MODEL_DEFAULTS["ent_coef"])
-    clip_range: float = Field(default=float(_MODEL_DEFAULTS.get("clip_range", 0.2)))
+    clip_range: Any = Field(default=_MODEL_DEFAULTS.get("clip_range", 0.2))
     gae_lambda: float = Field(default=float(_MODEL_DEFAULTS.get("gae_lambda", 0.95)))
     gamma: float = Field(default=float(_MODEL_DEFAULTS.get("gamma", 0.99)))
     vf_coef: float = Field(default=float(_MODEL_DEFAULTS.get("vf_coef", 0.5)))
@@ -156,6 +157,72 @@ class ModelInfo(BaseModel):
                 raise ValueError(f"Invalid optimizer_class '{opt}': {exc}") from exc
             pk["optimizer_class"] = resolved
         object.__setattr__(self, "policy_kwargs", pk)
+        return self
+
+    @model_validator(mode="after")
+    def _resolve_lr_clip(self) -> "ModelInfo":
+        """Resolve learning_rate and clip_range from numeric or LinearSchedule spec.
+
+        Supported forms:
+        - numeric types (int/float)
+        - numeric-like strings, e.g., "3e-4" -> 0.0003
+        - "LinearSchedule(x[, end[, end_fraction]])" (short name)
+        - "stable_baselines3.common.utils.LinearSchedule(x[, end[, end_fraction]])" (dotted)
+        Values resolve to float or an instance of LinearSchedule.
+        """
+
+        def _maybe_linear_schedule(text: str) -> Any:
+            s = text.strip()
+            # numeric-like string
+            try:
+                return float(s)
+            except ValueError:
+                pass
+            # match ...LinearSchedule( args ) optionally dotted
+            m = re.match(r"^(?:[\w\.]+\.)?LinearSchedule\((.*)\)$", s)
+            if not m:
+                # Leave as-is; PPO may still accept callables or will raise
+                return s
+            arg_str = m.group(1).strip()
+            args: list[float] = []
+            if arg_str:
+                for part in arg_str.split(","):
+                    val = float(part.strip())
+                    args.append(val)
+            import stable_baselines3.common.utils as sb3_utils
+
+            LS = getattr(sb3_utils, "LinearSchedule", None)
+            if LS is None:
+                raise ValueError("Stable-Baselines3 does not expose LinearSchedule in this version")
+            if len(args) == 1:
+                # Some versions expose LinearSchedule(initial_value) and compute end=0 by default
+                try:
+                    return LS(args[0])
+                except TypeError:
+                    # Fallback to emulate linear schedule with end=0 at end_fraction=1.0
+                    start = args[0]
+                    end = 0.0
+                    end_fraction = 1.0
+                    return LS(start, end, end_fraction)
+            elif len(args) == 3:
+                return LS(*args)
+            else:
+                raise ValueError("LinearSchedule expects 1 or 3 float arguments")
+
+        # learning_rate
+        lr_val = self.learning_rate
+        if isinstance(lr_val, str):
+            lr_val = _maybe_linear_schedule(lr_val)
+        elif isinstance(lr_val, (int, float)):
+            lr_val = float(lr_val)
+        # clip_range
+        cr_val = self.clip_range
+        if isinstance(cr_val, str):
+            cr_val = _maybe_linear_schedule(cr_val)
+        elif isinstance(cr_val, (int, float)):
+            cr_val = float(cr_val)
+        object.__setattr__(self, "learning_rate", lr_val)
+        object.__setattr__(self, "clip_range", cr_val)
         return self
 
     @model_validator(mode="after")

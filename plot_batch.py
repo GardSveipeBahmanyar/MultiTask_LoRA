@@ -15,7 +15,7 @@ from plotly.colors import qualitative as qual
 
 # Ensure tracking URI/experiment setup side effects are applied (URI from mlflow_setup)
 try:
-    import mlflow_setup  # noqa: F401
+    import train.mlflow_setup  # noqa: F401
 except Exception:
     pass
 
