@@ -1,0 +1,6 @@
+model:
+  vf_coef: 0.5
+
+training:
+  run_name: vf_coef_0.5
+  timesteps: 2e6

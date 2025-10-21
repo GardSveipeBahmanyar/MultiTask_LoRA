@@ -1,0 +1,6 @@
+model:
+  learning_rate: LinearSchedule(0.001, 0.00001, 0.75)
+  clip_range: LinearSchedule(0.2, 0.05, 0.75)
+
+training:
+  run_name: both
