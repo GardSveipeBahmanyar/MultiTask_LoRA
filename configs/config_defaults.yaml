@@ -1,6 +1,6 @@
 callback:
   calback_freq: 5000
-  mlflow_multiplier: 2
+  mlflow_multiplier: 5
   success_multiplier: 10
   success_threshold: 0.8
   success_eval_episodes: 50
@@ -8,7 +8,7 @@ callback:
   render_end_only: true
   n_eval_episodes: 5
   live_reward_plot: false
-  reward_from_rollout: true
+  reward_from_rollout: false
   use_rollout_success: true
   eval_enabled: false
 
@@ -46,7 +46,7 @@ training:
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 4e6
+  timesteps: 2.5e6
   run_id: null
   use_lora: false
   seed: 5490

@@ -1,0 +1,7 @@
+model:
+  n_steps: 10240
+  n_epochs: 5
+  batch_size: 320
+
+training:
+  run_name: 10k_5e_320b

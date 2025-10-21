@@ -1,0 +1,7 @@
+model:
+  n_steps: 4096
+  n_epochs: 2
+  batch_size: 128
+
+training:
+  run_name: 4k_2e_128b

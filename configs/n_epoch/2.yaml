@@ -1,0 +1,5 @@
+model:
+  n_epochs: 2
+
+training:
+  run_name: "2_epochs"

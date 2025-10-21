@@ -1,0 +1,7 @@
+model:
+  n_steps: 8192
+  n_epochs: 4
+  batch_size: 256
+
+training:
+  run_name: 8k_4e_256b

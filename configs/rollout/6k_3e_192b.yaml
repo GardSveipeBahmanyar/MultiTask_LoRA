@@ -1,0 +1,7 @@
+model:
+  n_steps: 6144
+  n_epochs: 3
+  batch_size: 192
+
+training:
+  run_name: 6k_3e_192b
