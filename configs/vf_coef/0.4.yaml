@@ -3,4 +3,4 @@ model:
 
 training:
   run_name: vf_coef_0.4
-  timesteps: 2e6
+  timesteps: 2000000

@@ -1,6 +1,6 @@
 callback:
-  calback_freq: 5000
-  mlflow_multiplier: 10
+  callback_freq: 5000
+  mlflow_multiplier: 2
   success_multiplier: 10
   success_threshold: 0.8
   success_eval_episodes: 50
