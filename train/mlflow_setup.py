@@ -25,11 +25,43 @@ class ArtifactUploadError(RuntimeError):
 
 
 def _stringify(value: Any) -> Any:
+    """Convert objects to MLflow/YAML-friendly representations.
+
+    - types -> module.path
+    - SB3 LinearSchedule instances -> readable string e.g., "LinearSchedule(start=..., end=..., end_fraction=...)"
+    - callables -> function qualified name if possible, else repr
+    - other primitives passed through
+    """
+    # Types: convert to module path
     if isinstance(value, type):
         module = value.__module__
         if module.startswith("torch.nn.modules."):
             module = "torch.nn"
         return f"{module}.{value.__qualname__}"
+
+    # Stable-Baselines3 LinearSchedule instance
+    try:
+        from stable_baselines3.common.utils import LinearSchedule  # type: ignore
+
+        if isinstance(value, LinearSchedule):  # type: ignore[arg-type]
+            start = getattr(value, "start", None)
+            end = getattr(value, "end", None)
+            end_fraction = getattr(value, "end_fraction", None)
+            return (
+                f"LinearSchedule(start={start}, end={end}, end_fraction={end_fraction})"
+            )
+    except Exception:
+        # If SB3 isn't available or class not importable here, skip special-case
+        pass
+
+    # Generic callables (functions, lambdas, functors)
+    if callable(value):
+        name = getattr(value, "__qualname__", None) or getattr(value, "__name__", None)
+        mod = getattr(value, "__module__", None)
+        if name and mod:
+            return f"{mod}.{name}"
+        return repr(value)
+
     return value
 
 
