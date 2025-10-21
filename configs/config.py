@@ -4,7 +4,8 @@ from copy import deepcopy
 from datetime import datetime
 from importlib import import_module
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Callable
+import ast
 import re
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -300,3 +301,89 @@ class TrainingInfo(BaseModel):
             str(Path(self.model_folder) / str(self.run_name)),
         )
         return self
+
+    @model_validator(mode="after")
+    def _resolve_piecewise_schedules(self) -> "TrainingInfo":
+        """Parse PiecewiseSchedule(...) strings for learning_rate and clip_range.
+
+        Supports forms like:
+        - "PiecewiseSchedule([(0, 3e-4), (1_000_000, 1e-4), (2_000_000, 1e-5)])"
+        - "stable_baselines3.common.utils.PiecewiseSchedule([...])" (treated the same)
+
+        The schedule is step-wise constant over absolute timesteps, using
+        this TrainingInfo.timesteps to map SB3 progress_remaining to steps.
+        """
+
+        def _maybe_piecewise(text: Any) -> Any:
+            if not isinstance(text, str):
+                return text
+            s = text.strip()
+            m = re.match(r"^(?:[\w\.]+\.)?PiecewiseSchedule\((.*)\)$", s)
+            if not m:
+                return text
+            inner = m.group(1).strip()
+            try:
+                # Parse Python-literal-like list of tuples safely
+                pieces = ast.literal_eval(inner)
+            except Exception as exc:
+                raise ValueError(f"Invalid PiecewiseSchedule spec: {text}: {exc}") from exc
+            if not isinstance(pieces, (list, tuple)):
+                raise ValueError(f"PiecewiseSchedule expects a list of (step, value) pairs, got: {pieces!r}")
+            norm_pieces: list[tuple[int, float]] = []
+            for idx, item in enumerate(pieces):
+                if not (isinstance(item, (list, tuple)) and len(item) == 2):
+                    raise ValueError(
+                        f"PiecewiseSchedule item at index {idx} must be a pair (step, value), got: {item!r}"
+                    )
+                step_raw, val_raw = item
+                try:
+                    step = int(float(step_raw))
+                except Exception as exc:
+                    raise ValueError(f"PiecewiseSchedule step at index {idx} is not a number: {step_raw!r}") from exc
+                try:
+                    val = float(val_raw)
+                except Exception as exc:
+                    raise ValueError(f"PiecewiseSchedule value at index {idx} is not a float: {val_raw!r}") from exc
+                norm_pieces.append((step, val))
+            # Sort by step to be safe
+            norm_pieces.sort(key=lambda x: x[0])
+            return PiecewiseSchedule(norm_pieces, total_timesteps=int(self.timesteps))
+
+        lr = _maybe_piecewise(self.model.learning_rate)
+        cr = _maybe_piecewise(self.model.clip_range)
+        # Assign back if changed
+        object.__setattr__(self.model, "learning_rate", lr)
+        object.__setattr__(self.model, "clip_range", cr)
+        return self
+
+
+class PiecewiseSchedule:
+    """Step-wise constant schedule over absolute timesteps.
+
+    The schedule takes a list of (step, value) pairs and a total number of
+    timesteps. When called with SB3's progress_remaining in [0, 1],
+    it computes the current absolute step and returns the most recent value
+    whose step <= current step. Before the first step, it returns the first value;
+    after the last step, it returns the last value.
+    """
+
+    def __init__(self, pieces: list[tuple[int, float]], total_timesteps: int) -> None:
+        if not pieces:
+            raise ValueError("PiecewiseSchedule requires at least one (step, value) pair")
+        self.pieces: list[tuple[int, float]] = sorted([(int(s), float(v)) for s, v in pieces], key=lambda x: x[0])
+        self.total_timesteps: int = int(total_timesteps)
+
+    def __call__(self, progress_remaining: float) -> float:
+        # Map progress in [1->0] to absolute step in [0->total_timesteps]
+        completed = (1.0 - float(progress_remaining)) * float(self.total_timesteps)
+        # Find last piece with step <= completed
+        value = self.pieces[0][1]
+        for step, val in self.pieces:
+            if completed >= step:
+                value = val
+            else:
+                break
+        return float(value)
+
+    def __repr__(self) -> str:
+        return f"PiecewiseSchedule({self.pieces})"

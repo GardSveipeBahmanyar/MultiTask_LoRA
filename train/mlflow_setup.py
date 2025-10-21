@@ -54,6 +54,17 @@ def _stringify(value: Any) -> Any:
         # If SB3 isn't available or class not importable here, skip special-case
         pass
 
+    # Our custom PiecewiseSchedule instance
+    try:
+        from configs.config import PiecewiseSchedule  # type: ignore
+
+        if isinstance(value, PiecewiseSchedule):  # type: ignore[arg-type]
+            pieces = getattr(value, "pieces", None)
+            return f"PiecewiseSchedule({pieces})"
+    except Exception:
+        # If not importable, fall back
+        pass
+
     # Generic callables (functions, lambdas, functors)
     if callable(value):
         name = getattr(value, "__qualname__", None) or getattr(value, "__name__", None)
