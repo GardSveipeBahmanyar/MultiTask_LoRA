@@ -46,10 +46,10 @@ training:
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 2.5e6
+  timesteps: 2e6
   run_id: null
   use_lora: false
-  seed: 5490
+  seed: -1
   vec_normalize: true
   render: false
   use_best: true

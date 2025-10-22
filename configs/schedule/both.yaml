@@ -1,7 +1,0 @@
-model:
-  learning_rate: PiecewiseSchedule([(0, 0.0001), (1000000, 0.0001), (2000000, 0.000001)])
-  clip_range: PiecewiseSchedule([(0, 0.15), (1000000, 0.15), (2000000, 0.01)])
-
-
-training:
-  run_name: both

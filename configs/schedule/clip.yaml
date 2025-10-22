@@ -1,5 +1,0 @@
-model:
-  clip_range: PiecewiseSchedule([(0, 0.15), (1000000, 0.15), (2000000, 0.01)])
-
-training:
-  run_name: clip

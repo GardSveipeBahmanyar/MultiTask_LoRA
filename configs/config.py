@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Optional, Callable
 import ast
 import re
+import math
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -310,7 +311,7 @@ class TrainingInfo(BaseModel):
         - "PiecewiseSchedule([(0, 3e-4), (1_000_000, 1e-4), (2_000_000, 1e-5)])"
         - "stable_baselines3.common.utils.PiecewiseSchedule([...])" (treated the same)
 
-        The schedule is step-wise constant over absolute timesteps, using
+    The schedule is exponentially interpolated over absolute timesteps, using
         this TrainingInfo.timesteps to map SB3 progress_remaining to steps.
         """
 
@@ -358,32 +359,54 @@ class TrainingInfo(BaseModel):
 
 
 class PiecewiseSchedule:
-    """Step-wise constant schedule over absolute timesteps.
+    """Exponentially interpolated schedule over absolute timesteps.
 
-    The schedule takes a list of (step, value) pairs and a total number of
-    timesteps. When called with SB3's progress_remaining in [0, 1],
-    it computes the current absolute step and returns the most recent value
-    whose step <= current step. Before the first step, it returns the first value;
-    after the last step, it returns the last value.
-    """
+        The schedule takes a list of (step, value) pairs and a total number of
+        timesteps. When called with SB3's progress_remaining in [0, 1], it maps to
+        the current absolute step and interpolates between adjacent points in
+        log-space (i.e., linear in log(value)).
+
+        - For steps before the first knot, returns the first value.
+        - For steps after the last knot, returns the last value.
+        - Between knots (s0, v0) and (s1, v1), returns exp((1-t)*log(v0) + t*log(v1))
+            where t = (step - s0) / (s1 - s0).
+
+        If any of the values to interpolate are non-positive, falls back to linear
+        interpolation in value space for that segment to avoid log-domain errors.
+        """
 
     def __init__(self, pieces: list[tuple[int, float]], total_timesteps: int) -> None:
         if not pieces:
             raise ValueError("PiecewiseSchedule requires at least one (step, value) pair")
-        self.pieces: list[tuple[int, float]] = sorted([(int(s), float(v)) for s, v in pieces], key=lambda x: x[0])
-        self.total_timesteps: int = int(total_timesteps)
+        self.pieces = sorted([(int(s), float(v)) for s, v in pieces], key=lambda x: x[0])
+        self.total_timesteps = int(total_timesteps)
 
     def __call__(self, progress_remaining: float) -> float:
         # Map progress in [1->0] to absolute step in [0->total_timesteps]
-        completed = (1.0 - float(progress_remaining)) * float(self.total_timesteps)
-        # Find last piece with step <= completed
-        value = self.pieces[0][1]
-        for step, val in self.pieces:
-            if completed >= step:
-                value = val
-            else:
-                break
-        return float(value)
+        step_now = (1.0 - float(progress_remaining)) * float(self.total_timesteps)
+
+        # Before first step
+        first_step, first_val = self.pieces[0]
+        if step_now <= first_step:
+            return float(first_val)
+
+        # Walk segments to find bracket [s0, s1]
+        for (s0, v0), (s1, v1) in zip(self.pieces[:-1], self.pieces[1:]):
+            if step_now <= s1:
+                # Handle degenerate segment
+                if s1 <= s0:
+                    return float(v1)
+                t = (step_now - s0) / float(s1 - s0)
+                # Exponential interpolation (linear in log-space) when values are positive
+                if v0 > 0.0 and v1 > 0.0:
+                    log_v0 = math.log(v0)
+                    log_v1 = math.log(v1)
+                    return float(math.exp((1.0 - t) * log_v0 + t * log_v1))
+                # Fallback to linear interpolation in value space
+                return float((1.0 - t) * v0 + t * v1)
+
+        # After last step
+        return float(self.pieces[-1][1])
 
     def __repr__(self) -> str:
         return f"PiecewiseSchedule({self.pieces})"
