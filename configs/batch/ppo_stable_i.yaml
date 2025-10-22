@@ -6,5 +6,5 @@ model:
   ent_coef: 0.008
   vf_coef: 0.4
 training:
-  mt1_name: pick-place-v3
+  mt1_name: hammer-v3
   vec_normalize: true

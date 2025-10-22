@@ -1,16 +1,29 @@
 import matplotlib.pyplot as plt
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 from train.mlflow_setup import get_rewards_and_timesteps_from_batch
 
-BATCH_RUN_ID = "ff2a9ab65a1b481d8755c28f3e790f52"
-LORA_BATCH_RUN_ID = "cee2e670edc144508fe54f98753a1df6"
+BATCH_RUN_CONFIGS = {
+    "Mean Reward (Baseline)": {
+        "run_id": "b61d6928b8464be48e9472bc0a6e2883",
+        "color": "tab:blue",
+        "fill_alpha": 0.2,
+    },
+    # "Mean Reward (LoRA)": {
+    #     "run_id": "cee2e670edc144508fe54f98753a1df6",
+    #     "color": "tab:orange",
+    #     "fill_alpha": 0.15,
+    # },
+}
 
 
 def _compute_mean_and_band(
     batch_run_id: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    rewards, _, timesteps = get_rewards_and_timesteps_from_batch(batch_run_id)
+    rewards, _, timesteps = get_rewards_and_timesteps_from_batch(
+        batch_run_id, min_success_rate=0.8
+    )
 
     step_arrays = [
         np.asarray(steps, dtype=float) for steps in timesteps if len(steps) > 0
@@ -53,45 +66,61 @@ def _compute_mean_and_band(
     lower_bound = means - stds
     upper_bound = means + stds
 
+    def _median_smooth(values: np.ndarray, window_size: int = 5) -> np.ndarray:
+        if values.size <= 1:
+            return values
+        window_size = min(window_size, values.size)
+        if window_size % 2 == 0:
+            window_size -= 1
+        if window_size <= 1:
+            return values
+        pad_width = window_size // 2
+        padded = np.pad(values, pad_width, mode="edge")
+        windows = sliding_window_view(padded, window_size)
+        return np.median(windows, axis=-1)
+
+    means = _median_smooth(means)
+    lower_bound = _median_smooth(lower_bound)
+    upper_bound = _median_smooth(upper_bound)
+
     return all_steps, means, lower_bound, upper_bound
 
 
 def main() -> None:
-    primary_stats = _compute_mean_and_band(BATCH_RUN_ID)
-    lora_stats = _compute_mean_and_band(LORA_BATCH_RUN_ID)
+    computed_stats: dict[
+        str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+    ] = {}
+    for label, config in BATCH_RUN_CONFIGS.items():
+        stats = _compute_mean_and_band(config["run_id"])
+        if stats is not None:
+            computed_stats[label] = stats
 
-    if primary_stats is None and lora_stats is None:
+    if not computed_stats:
         return
 
     plt.figure(figsize=(10, 6))
 
-    if primary_stats is not None:
-        steps, mean, lower, upper = primary_stats
-        plt.plot(steps, mean, color="tab:blue", label="Mean Reward (Baseline)")
-        plt.fill_between(
-            steps,
-            lower,
-            upper,
-            color="tab:blue",
-            alpha=0.2,
-        )
+    for label, stats in computed_stats.items():
+        steps, mean, lower, upper = stats
+        color = BATCH_RUN_CONFIGS[label].get("color")
+        fill_alpha = BATCH_RUN_CONFIGS[label].get("fill_alpha", 0.2)
+        plot_kwargs = {"label": label}
+        if color:
+            plot_kwargs["color"] = color
 
-    if lora_stats is not None:
-        steps, mean, lower, upper = lora_stats
-        plt.plot(steps, mean, color="tab:orange", label="Mean Reward (LoRA)")
+        plt.plot(steps, mean, **plot_kwargs)
         plt.fill_between(
             steps,
             lower,
             upper,
-            color="tab:orange",
-            alpha=0.15,
+            color=color,
+            alpha=fill_alpha,
         )
 
     plt.xlabel("Timesteps × Trainable Params")
     plt.ylabel("Reward")
     plt.title(
-        "Reward vs. Timesteps × Trainable Params\n"
-        f"Batch {BATCH_RUN_ID} vs. LoRA {LORA_BATCH_RUN_ID}"
+        "Reward vs. Timesteps × Trainable Params\n vs. ".join(computed_stats.keys())
     )
     plt.legend()
     plt.grid(True, linestyle="--", alpha=0.3)

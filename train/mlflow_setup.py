@@ -200,12 +200,17 @@ client = mlflow.MlflowClient()
 
 def get_rewards_and_timesteps_from_batch(
     batch_run_id: str,
+    min_success_rate: float | None = None,
 ) -> tuple[list[list[float]], list[list[int]], list[list[float]]]:
     parent_run = client.get_run(batch_run_id)
     experiment_id = parent_run.info.experiment_id
+    filter_parts = [f'tags.mlflow.parentRunId = "{batch_run_id}"']
+    if min_success_rate is not None:
+        filter_parts.append(f"metrics.success_rate > {float(min_success_rate)}")
+    filter_string = " AND ".join(filter_parts)
     finished_runs = client.search_runs(
         [experiment_id],
-        filter_string=(f'tags.mlflow.parentRunId = "{batch_run_id}"'),
+        filter_string=filter_string,
         order_by=["attributes.start_time ASC"],
         max_results=10000,
     )

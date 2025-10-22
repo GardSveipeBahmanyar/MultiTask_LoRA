@@ -47,7 +47,7 @@ training:
   model_folder: models
   timesteps: 1e7
   run_id: null
-  use_lora: true
+  use_lora: false
   seed: -1
   vec_normalize: false
   render: true
