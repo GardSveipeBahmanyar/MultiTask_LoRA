@@ -49,7 +49,7 @@ training:
   timesteps: 2e6
   run_id: null
   use_lora: false
-  seed: -1
+  seed: null
   vec_normalize: true
   render: false
   use_best: true
