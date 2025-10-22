@@ -5,6 +5,7 @@ import gymnasium as gym
 import imageio.v2 as iio
 
 from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 import os
 
 if sys.platform.startswith("linux"):
@@ -14,7 +15,13 @@ else:
     os.environ.pop("MUJOCO_GL", None)
 
 
-def render_gif(mt1_name: str, model: PPO, path: str, seed: int | None = None):
+def render_gif(
+    mt1_name: str,
+    model: PPO,
+    path: str,
+    seed: int | None = None,
+    vecnormalize_path: str | None = None,
+):
     """
     Roll out the current policy and save an animated GIF of the episode.
 
@@ -27,27 +34,66 @@ def render_gif(mt1_name: str, model: PPO, path: str, seed: int | None = None):
     path : str
         Output file path for the GIF.
     """
-    env = gym.make(
-        "Meta-World/MT1",
-        env_name=mt1_name,
-        render_mode="rgb_array",
-        camera_name="corner",
-    )  # single environment
-    frames = []
+    # Build a single-env VecEnv so we can apply VecNormalize stats if provided
+    def make_single():
+        return gym.make(
+            "Meta-World/MT1",
+            env_name=mt1_name,
+            render_mode="rgb_array",
+            camera_name="corner",
+        )
+
+    vec_env = DummyVecEnv([make_single])
+    # Load VecNormalize statistics if available for consistent observation scaling
+    if vecnormalize_path and os.path.exists(vecnormalize_path):
+        try:
+            vec_env = VecNormalize.load(vecnormalize_path, vec_env)
+            vec_env.training = False  # evaluation mode
+            vec_env.norm_reward = True
+        except Exception:
+            pass
+
+    # Seed the underlying env deterministically if provided
     if seed is not None:
-        obs, info = env.reset(seed=seed)  # reset with a specific seed
-    else:
-        obs, info = env.reset()  # reset with random seed
+        try:
+            vec_env.env_method("reset", seed=seed, indices=0)
+        except Exception:
+            pass
+    obs = vec_env.reset()
+
+    frames = []
+    # Access the base environment for rendering frames
+    try:
+        base_env = vec_env.venv.envs[0]  # type: ignore[attr-defined]
+    except Exception:
+        base_env = None
 
     for _ in range(150):
-        # Use deterministic actions for rendering while keeping the env seed random
-        a, _ = model.predict(obs, deterministic=True)
-        obs, reward, terminated, truncated, info = env.step(a)
-        frames.append(np.rot90(env.render(), 2))  # type: ignore
+        # Deterministic policy actions; obs is already normalized by VecNormalize when present
+        # If obs is vectorized (1, obs_dim), pass obs[0] to predict
+        obs_single = obs[0] if isinstance(obs, np.ndarray) and obs.ndim >= 2 else obs
+        obs_arr = np.asarray(obs_single)
+        action, _ = model.predict(obs_arr, deterministic=True)
+        # Step through the vec env, expanding action to batch dimension if needed
+        action_vec = action if isinstance(action, np.ndarray) and action.ndim > 1 else np.array([action])
+        obs, reward, done, info = vec_env.step(action_vec)
+        # Render from the base gym env for visuals
+        if base_env is not None:
+            try:
+                frame = base_env.render()
+                frames.append(np.rot90(frame, 2))  # type: ignore[arg-type]
+            except Exception:
+                pass
+        # Handle termination
+        if isinstance(done, np.ndarray):
+            if done[0]:
+                break
+        elif done:
+            break
 
-    env.close()
-
-    iio.mimsave(path, frames, fps=20, loop=0)
+    vec_env.close()
+    if frames:
+        iio.mimsave(path, frames, fps=20, loop=0)
 
 
 class RenderGifCallback(BaseCallback):

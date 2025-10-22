@@ -285,6 +285,7 @@ def log_model(
     mt1_name: str | None = None,
     render: bool = False,
     end_gif_runs: int = 1,
+    vecnormalize_path: str | None = None,
 ):
     """
     Save and log the current model and run artifacts to MLflow.
@@ -304,6 +305,19 @@ def log_model(
     mt1_name : str | None
         Optional MT1 task name required for GIF rendering.
     """
+    # Ensure VecNormalize stats are saved if a path is provided and a model env contains them
+    if vecnormalize_path and model is not None:
+        try:
+            from stable_baselines3.common.vec_env import VecNormalize as VN  # local import to avoid heavy deps at top-level
+            env = model.get_env()
+            # Try to save stats from the bound env if not already present
+            vpath = Path(vecnormalize_path)
+            if env is not None and isinstance(env, VN) and not vpath.exists():
+                vpath.parent.mkdir(parents=True, exist_ok=True)
+                env.save(str(vpath))  # type: ignore
+        except Exception:
+            pass
+
     if render and mt1_name:
         # Render multiple GIFs from the best checkpoint into a subfolder
         best_model_path = Path(run_folder) / "best_model.zip"
@@ -315,7 +329,7 @@ def log_model(
                 runs = max(1, int(end_gif_runs))
                 for i in range(runs):
                     gif_path = best_dir / f"{mt1_name}_{i+1:02d}.gif"
-                    render_gif(mt1_name, best_model, str(gif_path), seed=i)
+                    render_gif(mt1_name, best_model, str(gif_path), seed=i, vecnormalize_path=vecnormalize_path)
             except Exception:
                 # Do not fail training if rendering fails
                 pass
@@ -329,7 +343,7 @@ def log_model(
                 runs = max(1, int(end_gif_runs))
                 for i in range(runs):
                     gif_path = final_dir / f"{mt1_name}_{i+1:02d}.gif"
-                    render_gif(mt1_name, model, str(gif_path), seed=i)
+                    render_gif(mt1_name, model, str(gif_path), seed=i, vecnormalize_path=vecnormalize_path)
             except Exception:
                 pass
     try:

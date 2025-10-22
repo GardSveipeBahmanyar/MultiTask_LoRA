@@ -44,10 +44,10 @@ training:
   run_folder: null
   model_folder: models
   timesteps: 2e6
-  run_id: null
+  run_id: c79a3fd549394504a91f82e13bc21c28
   use_lora: false
   seed: -1
   vec_normalize: true
   render: true
   use_best: true
-  end_render_runs: 1
+  end_render_runs: 5

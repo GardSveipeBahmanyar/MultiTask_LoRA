@@ -181,8 +181,7 @@ def train(
     if parent_run_id:
         run_tags["mlflow.parentRunId"] = parent_run_id
 
-    # Prefer explicit run_name from config; fallback to task name
-    run_kwargs: dict[str, Any] = {"run_name": training_info.run_name}
+    run_kwargs: dict[str, Any] = {"run_name": training_info.mt1_name}
     if run_tags:
         run_kwargs["tags"] = run_tags
     if mlflow.active_run() is not None:
@@ -226,7 +225,6 @@ def train(
                     model=model,
                     mt1_name=training_info.mt1_name,
                     render=training_info.render,
-                    end_gif_runs=getattr(training_info, "end_render_runs", 1),
                 )
             except ArtifactUploadError as exc:
                 message = (
