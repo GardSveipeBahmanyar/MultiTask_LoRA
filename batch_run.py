@@ -58,7 +58,9 @@ def _load_training_info(config_path: Path) -> TrainingInfo:
     return TrainingInfo(**data)
 
 
-def _distribute_child_runs(batch_run_id: str) -> list[tuple[str, str]]:
+def _distribute_child_runs(
+    batch_run_id: str, min_success_rate: float | None = 0.8
+) -> list[tuple[str, str]]:
     client = MlflowClient()
     try:
         parent = client.get_run(batch_run_id)
@@ -67,9 +69,13 @@ def _distribute_child_runs(batch_run_id: str) -> list[tuple[str, str]]:
         raise ValueError(msg) from exc
 
     experiment_id = parent.info.experiment_id
+    filter_parts = [f'tags.mlflow.parentRunId = "{batch_run_id}"']
+    if min_success_rate is not None:
+        filter_parts.append(f"metrics.success_rate > {float(min_success_rate)}")
+    filter_string = " AND ".join(filter_parts)
     child_runs = client.search_runs(
         [experiment_id],
-        filter_string=f'tags.mlflow.parentRunId = "{batch_run_id}"',
+        filter_string=filter_string,
         order_by=["attributes.start_time ASC"],
         max_results=10000,
     )
@@ -202,6 +208,11 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--min-success-rate",
+        type=float,
+        help="Optional minimum success_rate required when resuming from a batch.",
+    )
+    parser.add_argument(
         "--update-config-run-id",
         action="store_true",
         help="Persist the latest run_id back into each config after successful runs.",
@@ -245,7 +256,11 @@ def main(args: argparse.Namespace | None = None) -> None:
 
     try:
         resume_runs = (
-            _distribute_child_runs(args.resume_batch_id) if args.resume_batch_id else []
+            _distribute_child_runs(
+                args.resume_batch_id, min_success_rate=args.min_success_rate
+            )
+            if args.resume_batch_id
+            else []
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
