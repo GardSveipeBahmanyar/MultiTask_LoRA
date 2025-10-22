@@ -14,7 +14,7 @@ else:
     os.environ.pop("MUJOCO_GL", None)
 
 
-def render_gif(mt1_name: str, model: PPO, path: str):
+def render_gif(mt1_name: str, model: PPO, path: str, seed: int | None = None):
     """
     Roll out the current policy and save an animated GIF of the episode.
 
@@ -34,10 +34,14 @@ def render_gif(mt1_name: str, model: PPO, path: str):
         camera_name="corner",
     )  # single environment
     frames = []
-    obs, info = env.reset()  # reset the environment
+    if seed is not None:
+        obs, info = env.reset(seed=seed)  # reset with a specific seed
+    else:
+        obs, info = env.reset()  # reset with random seed
 
     for _ in range(150):
-        a, _ = model.predict(obs)
+        # Use deterministic actions for rendering while keeping the env seed random
+        a, _ = model.predict(obs, deterministic=True)
         obs, reward, terminated, truncated, info = env.step(a)
         frames.append(np.rot90(env.render(), 2))  # type: ignore
 

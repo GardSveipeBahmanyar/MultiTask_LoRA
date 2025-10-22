@@ -284,6 +284,7 @@ def log_model(
     model: PPO | None = None,
     mt1_name: str | None = None,
     render: bool = False,
+    end_gif_runs: int = 1,
 ):
     """
     Save and log the current model and run artifacts to MLflow.
@@ -304,14 +305,33 @@ def log_model(
         Optional MT1 task name required for GIF rendering.
     """
     if render and mt1_name:
+        # Render multiple GIFs from the best checkpoint into a subfolder
         best_model_path = Path(run_folder) / "best_model.zip"
         if best_model_path.exists():
-            best_model = PPO.load(str(best_model_path))
-            render_gif(mt1_name, best_model, str(best_model_path.with_suffix(".gif")))
+            try:
+                best_model = PPO.load(str(best_model_path))
+                best_dir = Path(run_folder) / "best-gif"
+                best_dir.mkdir(parents=True, exist_ok=True)
+                runs = max(1, int(end_gif_runs))
+                for i in range(runs):
+                    gif_path = best_dir / f"{mt1_name}_{i+1:02d}.gif"
+                    render_gif(mt1_name, best_model, str(gif_path), seed=i)
+            except Exception:
+                # Do not fail training if rendering fails
+                pass
     if model and path and mt1_name:
         model.save(path)
         if render:
-            render_gif(mt1_name, model, path + ".gif")
+            try:
+                # Render multiple GIFs from the final model into a subfolder
+                final_dir = Path(run_folder) / "final-gif"
+                final_dir.mkdir(parents=True, exist_ok=True)
+                runs = max(1, int(end_gif_runs))
+                for i in range(runs):
+                    gif_path = final_dir / f"{mt1_name}_{i+1:02d}.gif"
+                    render_gif(mt1_name, model, str(gif_path), seed=i)
+            except Exception:
+                pass
     try:
         mlflow.log_artifacts(run_folder)
     except (MlflowException, OSError) as exc:
