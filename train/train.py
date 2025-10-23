@@ -118,12 +118,37 @@ def train(
     if lora_info is not None:
         if not training_info.run_id:
             raise ValueError("LoRA fine-tuning requires an existing run_id.")
+        # Provide simple feedback as downloading artifacts can take time in batch runs
+        if progress_queue is not None and progress_id is not None:
+            try:
+                progress_queue.put(
+                    (
+                        progress_id,
+                        "warning",
+                        f"Downloading artifacts for run_id={training_info.run_id} (LoRA base)…",
+                    ),
+                    block=False,
+                )
+            except Exception:
+                pass
         # Load pretrained to ensure artifacts are available locally
         pretrained_model, old_mt1_name = load_model(
             run_id=training_info.run_id,
             use_best=training_info.use_best,
             env=venv,
         )
+        if progress_queue is not None and progress_id is not None:
+            try:
+                progress_queue.put(
+                    (
+                        progress_id,
+                        "warning",
+                        "Artifact download complete.",
+                    ),
+                    block=False,
+                )
+            except Exception:
+                pass
         # If using VecNormalize, load saved statistics into both envs
         if training_info.vec_normalize:
             try:
@@ -162,9 +187,33 @@ def train(
         )
     else:
         if training_info.run_id:
+            if progress_queue is not None and progress_id is not None:
+                try:
+                    progress_queue.put(
+                        (
+                            progress_id,
+                            "warning",
+                            f"Downloading artifacts for run_id={training_info.run_id}…",
+                        ),
+                        block=False,
+                    )
+                except Exception:
+                    pass
             model, old_mt1_name = load_model(
                 run_id=training_info.run_id, use_best=training_info.use_best, env=venv
             )
+            if progress_queue is not None and progress_id is not None:
+                try:
+                    progress_queue.put(
+                        (
+                            progress_id,
+                            "warning",
+                            "Artifact download complete.",
+                        ),
+                        block=False,
+                    )
+                except Exception:
+                    pass
             # Load VecNormalize stats if applicable
             if training_info.vec_normalize:
                 try:
