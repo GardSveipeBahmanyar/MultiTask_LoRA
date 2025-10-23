@@ -15,7 +15,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import VecEnv
 import gymnasium as gym
 import yaml
-
+from flop_calculations import get_flop_estimate
 from configs.config import TrainingInfo
 from train.render_gif import render_gif
 
@@ -146,6 +146,44 @@ class MLflowCallback(BaseCallback):
 
     def _on_training_start(self) -> None:
         mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
+        try:
+            action_space = getattr(self.model, "action_space", None)
+            if action_space is not None and hasattr(action_space, "shape"):
+                action_dim = int(np.prod(action_space.shape))
+            else:
+                action_dim = None
+
+
+            f_fwd, f_bwd, f_tot, meta = get_flop_estimate(self.model, action_dim=action_dim)
+
+            n_steps  = getattr(self.model, "n_steps")
+            n_epochs = getattr(self.model, "n_epochs")
+            env = self.model.get_env()
+            n_envs = getattr(env, "num_envs", 1)
+            
+            ##print everything in one line
+            print(f"[FLOP logging] n_steps: {n_steps}, n_epochs: {n_epochs}, n_envs: {n_envs}, action_dim: {action_dim}")
+
+
+
+            # Rollout: forward per sample (policy + value + distribusjon)
+            flop_per_update_rollout = int(f_fwd * n_steps * n_envs)
+
+            # Trening: (forward + backward) per sample, ganger n_epochs
+            flop_per_update_train = int(f_tot * n_steps * n_envs * n_epochs)
+
+            flop_per_update_total = flop_per_update_rollout + flop_per_update_train
+            mlflow.log_param("forward_flop", int(f_fwd))
+            mlflow.log_param("backward_flop", int(f_bwd))
+            mlflow.log_param("total_flop_per_sample", int(f_tot))
+            mlflow.log_param("flop_per_update_rollout", int(flop_per_update_rollout))
+            mlflow.log_param("flop_per_update_train", int(flop_per_update_train))
+            mlflow.log_param("flop_per_update_total", int(flop_per_update_total))
+
+        except Exception as e:
+            print(f"[FLOP logging] Skipping due to error: {e}")
+
+
 
     def _on_step(self) -> bool:
         """
