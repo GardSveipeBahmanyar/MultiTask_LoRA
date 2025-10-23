@@ -1,3 +1,6 @@
+callback:
+  stop_on_success: false
+
 lora:
   lora_rank: 8
   lora_alpha: 4
