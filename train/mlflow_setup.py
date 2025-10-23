@@ -145,11 +145,7 @@ class MLflowCallback(BaseCallback):
         return float(mean_reward), float(std_reward) if std_reward is not None else None
 
     def _on_training_start(self) -> None:
-        try:
-            mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
-        except Exception:
-            # Don't fail training due to MLflow hiccups
-            pass
+        mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
 
     def _on_step(self) -> bool:
         """
@@ -170,17 +166,11 @@ class MLflowCallback(BaseCallback):
         mean_reward, std_reward = self._fetch_eval_reward()
 
         if mean_reward is not None:
-            try:
-                mlflow.log_metric("reward", mean_reward, step=self.num_timesteps)
-                if std_reward is not None:
-                    mlflow.log_metric("reward_std", std_reward, step=self.num_timesteps)
-            except Exception:
-                pass
+            mlflow.log_metric("reward", mean_reward, step=self.num_timesteps)
+            if std_reward is not None:
+                mlflow.log_metric("reward_std", std_reward, step=self.num_timesteps)
             if self.reward_hook is not None:
-                try:
-                    self.reward_hook(self.num_timesteps, mean_reward)
-                except Exception:
-                    pass
+                self.reward_hook(self.num_timesteps, mean_reward)
         return True
 
 
