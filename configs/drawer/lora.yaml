@@ -1,0 +1,4 @@
+training:
+  mt1_name: drawer-open-v3
+  run_name: lora
+  use_lora: true
