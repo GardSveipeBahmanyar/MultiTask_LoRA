@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Tuple, Iterable, Optional, cast
@@ -14,7 +15,7 @@ from plotly.colors import qualitative as qual
 
 # Ensure tracking URI/experiment setup side effects are applied (URI from mlflow_setup)
 try:
-    import mlflow_setup  # noqa: F401
+    import train.mlflow_setup  # noqa: F401
 except Exception:
     pass
 
@@ -88,16 +89,21 @@ def _hex_to_rgba(hex_color: str, alpha: float) -> str:
     return f"rgba(0,0,0,{alpha})"
 
 
-def _plot_mt1(mt1_name: str, grouped: Dict[str, List[Tuple[np.ndarray, np.ndarray]]], with_ci: bool) -> go.Figure:
+def _plot_mt1(mt1_name: str, grouped: Dict[str, List[Tuple[np.ndarray, np.ndarray]]], with_ci: bool, with_lines: bool) -> go.Figure:
     fig = go.Figure()
     palette = qual.Plotly
     band_indices: List[int] = []
+    data_indices: List[int] = []
+    mean_indices: List[int] = []
+    band_mean: List[int] = []
+    data_mean: List[int] = []
     for idx, (run_name, series) in enumerate(sorted(grouped.items(), key=lambda x: x[0])):
         steps, mean, ci95 = _aggregate_by_step(series)
         if steps.size == 0:
             continue
         color = palette[idx % len(palette)]
         rgba = _hex_to_rgba(color, 0.15)
+        rgba_line = _hex_to_rgba(color, 0.4)
         legend_group = run_name
         # Mean trace
         fig.add_trace(
@@ -110,6 +116,25 @@ def _plot_mt1(mt1_name: str, grouped: Dict[str, List[Tuple[np.ndarray, np.ndarra
                 legendgroup=legend_group,
             )
         )
+        mean_idx = len(list(fig.data)) - 1
+        mean_indices.append(mean_idx)
+        # Individual data lines
+        if with_lines and series:
+            for s_steps, s_values in series:
+                fig.add_trace(
+                    go.Scatter(
+                        x=s_steps,
+                        y=s_values,
+                        mode="lines",
+                        name=f"{run_name} (run)",
+                        line=dict(width=1, color=rgba_line),
+                        legendgroup=legend_group,
+                        showlegend=False,
+                    )
+                )
+                tr_idx = len(list(fig.data)) - 1
+                data_indices.append(tr_idx)
+                data_mean.append(mean_idx)
         # CI band
         if with_ci and np.isfinite(ci95).any():
             upper = mean + ci95
@@ -126,35 +151,50 @@ def _plot_mt1(mt1_name: str, grouped: Dict[str, List[Tuple[np.ndarray, np.ndarra
                 legendgroup=legend_group,
             )
             fig.add_trace(band)
-            band_indices.append(len(list(fig.data)) - 1)
-    # Add controls to toggle CI bands
+            tr_idx = len(list(fig.data)) - 1
+            band_indices.append(tr_idx)
+            band_mean.append(mean_idx)
+    # Store mapping in layout meta for client-side filtering
+    fig.update_layout(meta=dict(
+        band_indices=band_indices,
+        data_indices=data_indices,
+        mean_indices=mean_indices,
+        band_mean=band_mean,
+        data_mean=data_mean,
+        action=None,
+    ))
+    # Add controls to toggle via relayout signals; client JS will apply filtered restyles
+    updatemenus = []
     if band_indices:
-        n_traces = len(list(fig.data))
-        visible_all = [True] * n_traces
-        visible_hide_bands = [i not in band_indices for i in range(n_traces)]
-        fig.update_layout(
-            updatemenus=[
-                dict(
-                    type="buttons",
-                    direction="left",
-                    x=1.0,
-                    xanchor="right",
-                    y=1.2,
-                    buttons=[
-                        dict(
-                            label="Hide CI",
-                            method="update",
-                            args=[{"visible": visible_hide_bands}],
-                        ),
-                        dict(
-                            label="Show CI",
-                            method="update",
-                            args=[{"visible": visible_all}],
-                        ),
-                    ],
-                )
-            ]
+        updatemenus.append(
+            dict(
+                type="buttons",
+                direction="left",
+                x=1.0,
+                xanchor="right",
+                y=1.2,
+                buttons=[
+                    dict(label="Hide CI", method="relayout", args=[{"meta.action": "hide_ci"}]),
+                    dict(label="Show CI", method="relayout", args=[{"meta.action": "show_ci"}]),
+                ],
+            )
         )
+    if data_indices:
+        updatemenus.append(
+            dict(
+                type="buttons",
+                direction="left",
+                x=1.0,
+                xanchor="right",
+                y=1.08,
+                buttons=[
+                    dict(label="Hide data lines", method="relayout", args=[{"meta.action": "hide_data"}]),
+                    dict(label="Show data lines", method="relayout", args=[{"meta.action": "show_data"}]),
+                ],
+            )
+        )
+    if updatemenus:
+        fig.update_layout(updatemenus=updatemenus)
     fig.update_layout(
         title=f"MT1: {mt1_name}",
         xaxis_title="timesteps",
@@ -172,6 +212,7 @@ def main() -> None:
     parser.add_argument("--metric", default="reward", help="Metric name to aggregate (default: reward)")
     parser.add_argument("--mt1", default=None, help="Optional MT1 task name to filter (e.g., drawer-open-v3)")
     parser.add_argument("--with-ci", action="store_true", help="Include 95% confidence interval bands")
+    parser.add_argument("--with-lines", action="store_true", help="Include individual run data lines and a toggle")
     parser.add_argument("--outdir", default="plots", help="Output directory for HTML files (default: plots)")
     parser.add_argument("--upload", action="store_true", help="Upload plots to MLflow (to the provided parent run)")
     args = parser.parse_args()
@@ -188,6 +229,7 @@ def main() -> None:
         print(f"Failed to fetch parent run {args.parent_run_id}: {e}")
         return
     experiment_id = parent_run.info.experiment_id
+    parent_run_name = parent_run.info.run_name
 
     # Query only child runs directly under the specified parent
     df = cast(pd.DataFrame, mlflow.search_runs(
@@ -217,9 +259,55 @@ def main() -> None:
         series_map: Dict[str, List[Tuple[np.ndarray, np.ndarray]]] = {}
         for run_name, run_ids in groups[mt1].items():
             series_map[run_name] = _fetch_metric_histories(client, run_ids, args.metric)
-        fig = _plot_mt1(mt1, series_map, with_ci=args.with_ci)
-        outfile = outdir / f"exp-{experiment_id}-{mt1}.html"
-        fig.write_html(str(outfile), include_plotlyjs="cdn")
+        fig = _plot_mt1(mt1, series_map, with_ci=args.with_ci, with_lines=args.with_lines)
+        outfile = outdir / f"{parent_run_name}-{mt1}.html"
+        # Build HTML with custom JS to filter toggles based on current mean visibility
+        safe_id = re.sub(r"[^A-Za-z0-9_\-]", "-", f"fig-{mt1}")
+        html = fig.to_html(full_html=True, include_plotlyjs="cdn", div_id=safe_id)
+        script = f"""
+<script>
+(function(){{
+    var div = document.getElementById('{safe_id}');
+    if(!div) return;
+    function filterByMeanVisible(indices, meanIdxList){{
+        var out = [];
+        for(var i=0;i<indices.length;i++){{
+            var tr = indices[i];
+            var mi = meanIdxList[i];
+            var m = div.data[mi];
+            var vis = (m.visible === true || m.visible === undefined);
+            if(vis) out.push(tr);
+        }}
+        return out;
+    }}
+    div.on('plotly_relayout', function(e){{
+        var meta = (div.layout && div.layout.meta) || {{}};
+        var action = meta && meta.action;
+        if(!action) return;
+        var bandIdx = meta.band_indices || [];
+        var dataIdx = meta.data_indices || [];
+        var bandMean = meta.band_mean || [];
+        var dataMean = meta.data_mean || [];
+        if(action === 'hide_ci'){{
+            var t = filterByMeanVisible(bandIdx, bandMean);
+            if(t.length) Plotly.restyle(div, {{visible: false}}, t);
+        }} else if(action === 'show_ci'){{
+            var t = filterByMeanVisible(bandIdx, bandMean);
+            if(t.length) Plotly.restyle(div, {{visible: true}}, t);
+        }} else if(action === 'hide_data'){{
+            var t = filterByMeanVisible(dataIdx, dataMean);
+            if(t.length) Plotly.restyle(div, {{visible: false}}, t);
+        }} else if(action === 'show_data'){{
+            var t = filterByMeanVisible(dataIdx, dataMean);
+            if(t.length) Plotly.restyle(div, {{visible: true}}, t);
+        }}
+    }});
+}})();
+</script>
+"""
+        with open(outfile, 'w') as f:
+            f.write(html)
+            f.write(script)
         print(f"Wrote {outfile}")
         written_files.append(outfile)
 

@@ -1,0 +1,5 @@
+model:
+  use_sde: true
+
+training:
+  run_name: sde

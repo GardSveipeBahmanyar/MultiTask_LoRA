@@ -136,6 +136,7 @@ class TrainingInfo(BaseModel):
     vec_normalize: bool = Field(default=_TRAINING_DEFAULTS["vec_normalize"])
     render: bool = Field(default=_TRAINING_DEFAULTS["render"])
     use_best: bool = Field(default=_TRAINING_DEFAULTS["use_best"])
+    end_render_runs: int = Field(default=int(_TRAINING_DEFAULTS.get("end_render_runs", 1)), ge=1)
 
     @model_validator(mode="after")
     def _set_run_name(self) -> TrainingInfo:

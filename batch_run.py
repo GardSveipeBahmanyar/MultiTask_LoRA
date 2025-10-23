@@ -217,8 +217,6 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         default=str(Path(__file__).resolve().parent / "configs" / "batch"),
         help="Directory containing YAML configs (default: configs/batch).",
     )
-    args = parser.parse_args()
-    
     return parser
 
 
@@ -227,13 +225,16 @@ def main(args: argparse.Namespace | None = None) -> None:
     if args is None:
         args = _build_argument_parser().parse_args()
 
-    if not BATCH_DIR.exists():
-        msg = f"Batch config directory not found: {BATCH_DIR}"
+    # Determine config directory from CLI, defaulting to configs/batch
+    config_dir = Path(getattr(args, "config_dir", str(BATCH_DIR))).expanduser().resolve()
+
+    if not config_dir.exists():
+        msg = f"Batch config directory not found: {config_dir}"
         raise FileNotFoundError(msg)
 
-    config_paths = list(_iter_config_paths(BATCH_DIR))
+    config_paths = list(_iter_config_paths(config_dir))
     if not config_paths:
-        print("No YAML configs found in configs/batch; nothing to do.")
+        print(f"No YAML configs found in {config_dir}; nothing to do.")
         return
 
     valid_items: list[tuple[Path, TrainingInfo]] = []
@@ -284,6 +285,7 @@ def main(args: argparse.Namespace | None = None) -> None:
                     {
                         "path": config_path,
                         "mt1_name": info.mt1_name,
+                        "run_name": info.run_name,
                         "source_run_name": seed_name,
                         "remaining": 1,
                         "executed": 0,
@@ -350,7 +352,17 @@ def main(args: argparse.Namespace | None = None) -> None:
                 if repeat_total > 1:
                     progress_parts.append(f"r{current_run_number}")
                 progress_id = "#".join(progress_parts)
-                desc_base = str(state.get("mt1_name"))
+                # Prefer explicit run_name in the progress bar when it differs from mt1_name
+                chosen_name = state.get("run_name") or state.get("mt1_name")
+                if (
+                    isinstance(chosen_name, str)
+                    and isinstance(state.get("mt1_name"), str)
+                    and chosen_name.strip() == state.get("mt1_name")
+                ):
+                    # run_name not explicitly specified; fall back to mt1_name for display
+                    desc_base = str(state.get("mt1_name"))
+                else:
+                    desc_base = str(chosen_name)
                 desc_parts = [desc_base]
                 if seed_suffix:
                     desc_parts.append(f"[{seed_suffix}]")

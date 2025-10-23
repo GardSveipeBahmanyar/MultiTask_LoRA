@@ -112,20 +112,58 @@ def train(
         seed=training_info.seed,
         use_vec_normalize=training_info.vec_normalize,
     )
-    callback = get_callbacks(
-        training_info, callback_info, evalenv, progress_queue, progress_id
-    )
 
     model: BaseAlgorithm
 
     if lora_info is not None:
         if not training_info.run_id:
             raise ValueError("LoRA fine-tuning requires an existing run_id.")
+        # Provide simple feedback as downloading artifacts can take time in batch runs
+        if progress_queue is not None and progress_id is not None:
+            try:
+                progress_queue.put(
+                    (
+                        progress_id,
+                        "warning",
+                        f"Downloading artifacts for run_id={training_info.run_id} (LoRA base)…",
+                    ),
+                    block=False,
+                )
+            except Exception:
+                pass
+        # Load pretrained to ensure artifacts are available locally
         pretrained_model, old_mt1_name = load_model(
             run_id=training_info.run_id,
             use_best=training_info.use_best,
             env=venv,
         )
+        if progress_queue is not None and progress_id is not None:
+            try:
+                progress_queue.put(
+                    (
+                        progress_id,
+                        "warning",
+                        "Artifact download complete.",
+                    ),
+                    block=False,
+                )
+            except Exception:
+                pass
+        # If using VecNormalize, load saved statistics into both envs
+        if training_info.vec_normalize:
+            try:
+                from pathlib import Path
+                vec_path = Path("models") / str(training_info.run_id) / "vecnormalize.pkl"
+                if vec_path.exists():
+                    base_train = venv.venv if isinstance(venv, VecNormalize) else venv
+                    base_eval = evalenv.venv if isinstance(evalenv, VecNormalize) else evalenv
+                    venv = VecNormalize.load(str(vec_path), base_train)  # type: ignore
+                    venv.training = True  # type: ignore
+                    evalenv = VecNormalize.load(str(vec_path), base_eval)  # type: ignore
+                    evalenv.training = False  # type: ignore
+                    evalenv.norm_reward = True  # type: ignore
+            except Exception:
+                pass
         if model_info.verbose:
             print(
                 "Further training a model trained for the task "
@@ -149,9 +187,48 @@ def train(
         )
     else:
         if training_info.run_id:
+            if progress_queue is not None and progress_id is not None:
+                try:
+                    progress_queue.put(
+                        (
+                            progress_id,
+                            "warning",
+                            f"Downloading artifacts for run_id={training_info.run_id}…",
+                        ),
+                        block=False,
+                    )
+                except Exception:
+                    pass
             model, old_mt1_name = load_model(
                 run_id=training_info.run_id, use_best=training_info.use_best, env=venv
             )
+            if progress_queue is not None and progress_id is not None:
+                try:
+                    progress_queue.put(
+                        (
+                            progress_id,
+                            "warning",
+                            "Artifact download complete.",
+                        ),
+                        block=False,
+                    )
+                except Exception:
+                    pass
+            # Load VecNormalize stats if applicable
+            if training_info.vec_normalize:
+                try:
+                    from pathlib import Path
+                    vec_path = Path("models") / str(training_info.run_id) / "vecnormalize.pkl"
+                    if vec_path.exists():
+                        base_train = venv.venv if isinstance(venv, VecNormalize) else venv
+                        base_eval = evalenv.venv if isinstance(evalenv, VecNormalize) else evalenv
+                        venv = VecNormalize.load(str(vec_path), base_train)  # type: ignore
+                        venv.training = True  # type: ignore
+                        evalenv = VecNormalize.load(str(vec_path), base_eval)  # type: ignore
+                        evalenv.training = False  # type: ignore
+                        evalenv.norm_reward = True  # type: ignore
+                except Exception:
+                    pass
             model.set_env(venv)
             model.ent_coef = model_info.ent_coef
             if hasattr(model, "set_random_seed"):
@@ -175,7 +252,18 @@ def train(
                 **ppo_kwargs,
             )
 
+    # Ensure a unique run_folder for this execution to avoid cross-run artifact collisions
+    # Use a timestamp suffix, e.g., models/<run_name>-YYYYMMDD-HHMMSS
+    ts_suffix = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base_run_folder = training_info.run_folder or os.path.join(training_info.model_folder, training_info.run_name or training_info.mt1_name)
+    unique_run_folder = f"{base_run_folder}-{ts_suffix}"
+    # Rebind the training_info.run_folder to the unique path for this session without triggering validators
+    object.__setattr__(training_info, "run_folder", unique_run_folder)
     os.makedirs(training_info.run_folder, exist_ok=True)  # type: ignore
+    # Create callbacks after envs are finalized
+    callback = get_callbacks(
+        training_info, callback_info, evalenv, progress_queue, progress_id
+    )
     parent_run_id = os.environ.get("MLFLOW_BATCH_PARENT_RUN_ID")
     run_tags: dict[str, str] = {}
     if parent_run_id:
@@ -219,6 +307,16 @@ def train(
                 print(f"Training complete. Model saved to: {path}")
         finally:
             os.makedirs(training_info.model_folder, exist_ok=True)
+            # Save VecNormalize statistics for consistent eval/render
+            try:
+                if training_info.vec_normalize:
+                    vec_path = os.path.join(training_info.run_folder or "", "vecnormalize.pkl")
+                    if isinstance(venv, VecNormalize):
+                        venv.save(vec_path)  # type: ignore
+                    elif isinstance(evalenv, VecNormalize):
+                        evalenv.save(vec_path)  # type: ignore
+            except Exception:
+                pass
             try:
                 log_model(
                     path=path,
@@ -226,6 +324,8 @@ def train(
                     model=model,
                     mt1_name=training_info.mt1_name,
                     render=training_info.render,
+                    end_gif_runs=getattr(training_info, "end_render_runs", 1),
+                    vecnormalize_path=os.path.join(training_info.run_folder or "", "vecnormalize.pkl"),
                 )
             except ArtifactUploadError as exc:
                 message = (
