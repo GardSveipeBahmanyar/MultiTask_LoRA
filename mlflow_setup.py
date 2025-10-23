@@ -14,8 +14,23 @@ from stable_baselines3.common.vec_env import VecEnv
 from stable_baselines3.common.evaluation import evaluate_policy
 import gymnasium as gym
 import yaml
+import torch.nn as nn
 
 from render_gif import render_gif
+
+def get_flop_estimate(model):
+    """
+    Estimer antall FLOP for ett forward + backward pass per sample.
+    Teller kun nn.Linear-lag (bra for MLP-policy).
+    """
+    forward_flop = 0
+    for m in model.policy.modules():
+        if isinstance(m, nn.Linear):
+            forward_flop += 2 * m.in_features * m.out_features
+    backward_flop = 2 * forward_flop 
+    total_flop_per_sample = forward_flop + backward_flop
+    return forward_flop, backward_flop, total_flop_per_sample
+
 
 
 def _stringify(value: Any) -> Any:
@@ -122,6 +137,27 @@ class MLflowCallback(BaseCallback):
     def _on_training_start(self) -> None:
         mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
 
+        try:
+            forward_flop, backward_flop, total_flop_per_sample = get_flop_estimate(self.model)
+
+            n_steps  = getattr(self.model, "n_steps")
+            n_epochs = getattr(self.model, "n_epochs")
+            env = self.model.get_env()
+            n_envs = getattr(env, "num_envs", 1)
+
+            flop_per_update_train = int(total_flop_per_sample * n_steps * n_envs * n_epochs)
+            flop_per_update_rollout = int(forward_flop * n_steps * n_envs)
+            flop_per_update_total = flop_per_update_train + flop_per_update_rollout
+
+            mlflow.log_param("forward_flop", int(forward_flop))
+            mlflow.log_param("backward_flop", int(backward_flop))
+            mlflow.log_param("total_flop_per_sample", int(total_flop_per_sample))
+            mlflow.log_param("flop_per_update_train", int(flop_per_update_train))
+            mlflow.log_param("flop_per_update_total", int(flop_per_update_total))
+                                                                                
+        except Exception as e:
+            print(f"[FLOP logging] Skipping due to error: {e}")
+
     def _on_step(self) -> bool:
         """
         Log success rate (if present) and evaluation rewards to MLflow at the
@@ -158,6 +194,41 @@ mlflow.set_tracking_uri(MLFLOW_URI)
 mlflow.set_experiment(Repo(".").active_branch.name)
 client = mlflow.MlflowClient()
 
+def get_rewards_and_timesteps_from_batch(
+    batch_run_id: str,
+) -> tuple[list[list[float]], list[list[int]], list[list[float]]]:
+    parent_run = client.get_run(batch_run_id)
+    experiment_id = parent_run.info.experiment_id
+    finished_runs = client.search_runs(
+        [experiment_id],
+        filter_string=(f'tags.mlflow.parentRunId = "{batch_run_id}"'),
+        order_by=["attributes.start_time ASC"],
+        max_results=10000,
+    )
+
+    trainable_params = []
+    for run in finished_runs:
+        raw = run.data.params.get("trainable_params")
+        if raw is None:
+            raw = run.data.params.get("trainable_parameters")
+        try:
+            trainable_params.append(float(raw) if raw is not None else 0.0)
+        except (TypeError, ValueError):
+            trainable_params.append(0.0)
+
+    metric_histories = [
+        client.get_metric_history(run.info.run_id, "reward") for run in finished_runs
+    ]
+
+    rewards = [[entry.value for entry in history] for history in metric_histories]
+    timesteps = [[entry.step for entry in history] for history in metric_histories]
+    timesteps_times_trainable = [
+        [step * trainable_params[idx] for step in history_steps]
+        for idx, history_steps in enumerate(timesteps)
+    ]
+
+    return rewards, timesteps, timesteps_times_trainable
+
 
 def get_rewards_and_timesteps(
     run_name: str, use_lora: bool, lora_rank: str | None = None
@@ -183,6 +254,7 @@ def get_rewards_and_timesteps(
     timesteps = [[entry.step for entry in history] for history in metric_histories]
 
     return rewards, timesteps
+
 
 def get_trainable_parameters(model: BaseAlgorithm | None = None) -> int:
     """Get the number of trainable parameters in a model.
