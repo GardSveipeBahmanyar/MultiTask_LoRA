@@ -49,5 +49,5 @@ training:
   seed: -1
   vec_normalize: true
   render: true
-  use_best: true
+  use_best: false
   end_render_runs: 5
