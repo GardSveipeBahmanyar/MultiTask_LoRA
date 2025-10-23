@@ -1,0 +1,8 @@
+lora:
+  lora_rank: 8
+
+training:
+  mt1_name: sweep-v3
+  run_id: 2f78d2af0114420ebe6c7039f9a1df53
+  use_lora: true
+  render: true

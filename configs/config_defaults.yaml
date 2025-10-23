@@ -2,9 +2,9 @@ callback:
   calback_freq: 5000
   mlflow_multiplier: 2
   success_multiplier: 10
-  success_threshold: 0.8
+  success_threshold: 0.98
   success_eval_episodes: 50
-  stop_on_success: false
+  stop_on_success: true
   render_end_only: true
   n_eval_episodes: 5
   live_reward_plot: false
