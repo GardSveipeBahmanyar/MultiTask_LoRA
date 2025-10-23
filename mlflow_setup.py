@@ -18,19 +18,7 @@ import torch.nn as nn
 
 from render_gif import render_gif
 
-def get_flop_estimate(model):
-    """
-    Estimer antall FLOP for ett forward + backward pass per sample.
-    Teller kun nn.Linear-lag (bra for MLP-policy).
-    """
-    forward_flop = 0
-    for m in model.policy.modules():
-        if isinstance(m, nn.Linear):
-            forward_flop += 2 * m.in_features * m.out_features
-    backward_flop = 2 * forward_flop 
-    total_flop_per_sample = forward_flop + backward_flop
-    return forward_flop, backward_flop, total_flop_per_sample
-
+from flop_calculations import get_flop_estimate
 
 
 def _stringify(value: Any) -> Any:
@@ -135,28 +123,45 @@ class MLflowCallback(BaseCallback):
         self.n_eval_episodes = n_eval_episodes
 
     def _on_training_start(self) -> None:
-        mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
 
+        mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
         try:
-            forward_flop, backward_flop, total_flop_per_sample = get_flop_estimate(self.model)
+            action_space = getattr(self.model, "action_space", None)
+            if action_space is not None and hasattr(action_space, "shape"):
+                action_dim = int(np.prod(action_space.shape))
+            else:
+                action_dim = None
+
+
+            f_fwd, f_bwd, f_tot, meta = get_flop_estimate(self.model, action_dim=action_dim)
 
             n_steps  = getattr(self.model, "n_steps")
             n_epochs = getattr(self.model, "n_epochs")
             env = self.model.get_env()
             n_envs = getattr(env, "num_envs", 1)
+            
+            ##print everything in one line
+            print(f"[FLOP logging] n_steps: {n_steps}, n_epochs: {n_epochs}, n_envs: {n_envs}, action_dim: {action_dim}")
 
-            flop_per_update_train = int(total_flop_per_sample * n_steps * n_envs * n_epochs)
-            flop_per_update_rollout = int(forward_flop * n_steps * n_envs)
-            flop_per_update_total = flop_per_update_train + flop_per_update_rollout
 
-            mlflow.log_param("forward_flop", int(forward_flop))
-            mlflow.log_param("backward_flop", int(backward_flop))
-            mlflow.log_param("total_flop_per_sample", int(total_flop_per_sample))
+
+            # Rollout: forward per sample (policy + value + distribusjon)
+            flop_per_update_rollout = int(f_fwd * n_steps * n_envs)
+
+            # Trening: (forward + backward) per sample, ganger n_epochs
+            flop_per_update_train = int(f_tot * n_steps * n_envs * n_epochs)
+
+            flop_per_update_total = flop_per_update_rollout + flop_per_update_train
+            mlflow.log_param("forward_flop", int(f_fwd))
+            mlflow.log_param("backward_flop", int(f_bwd))
+            mlflow.log_param("total_flop_per_sample", int(f_tot))
+            mlflow.log_param("flop_per_update_rollout", int(flop_per_update_rollout))
             mlflow.log_param("flop_per_update_train", int(flop_per_update_train))
             mlflow.log_param("flop_per_update_total", int(flop_per_update_total))
-                                                                                
+
         except Exception as e:
             print(f"[FLOP logging] Skipping due to error: {e}")
+
 
     def _on_step(self) -> bool:
         """
