@@ -404,81 +404,103 @@ def load_model(
     tuple[PPO, str]
         The loaded PPO model and the MT1 task name (run name).
     """
-    mt1_name = str(mlflow.get_run(run_id).info.run_name)
-    client = MlflowClient()
+    # Local cache directory for this run's artifacts
     artifact_dir = Path("models") / run_id
     artifact_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = artifact_dir / ".artifact_manifest.json"
-    try:
-        manifest: dict[str, dict[str, int | str]] = json.loads(
-            manifest_path.read_text()
-        )
-    except FileNotFoundError:
-        manifest = {}
-    except json.JSONDecodeError:
-        manifest = {}
 
-    def iter_artifacts(path: str = ""):
-        for info in client.list_artifacts(run_id, path):
-            if info.is_dir:
-                yield from iter_artifacts(info.path)
-            else:
-                yield info
+    def load_run_name_from_local() -> str | None:
+        """Try to infer the run name (MT1 task) from local artifacts to avoid server calls."""
+        # Prefer a non-best zip file name if present (e.g., drawer-open-v3.zip)
+        try:
+            zips = [p for p in artifact_dir.glob("*.zip") if p.name != "best_model.zip"]
+            if len(zips) == 1:
+                return zips[0].stem
+        except Exception:
+            pass
+        # Try training_info.yaml if available
+        try:
+            info_path = artifact_dir / "training_info.yaml"
+            if info_path.exists():
+                data = yaml.safe_load(info_path.read_text())
+                if isinstance(data, dict):
+                    training = data.get("training")
+                    if isinstance(training, dict):
+                        rn = training.get("run_name") or training.get("mt1_name")
+                        if isinstance(rn, str) and rn:
+                            return rn
+        except Exception:
+            pass
+        return None
 
-    def hash_file(path: Path) -> str:
-        digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1 << 20), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
-    updated_manifest: dict[str, dict[str, int | str]] = {}
-    for info in iter_artifacts():
-        relative_path = info.path
-        local_file = artifact_dir / relative_path
-        recorded = manifest.get(relative_path)
-        # Simple cache: if local file already exists with the same size, skip download
-        size_matches = local_file.exists() and local_file.stat().st_size == info.file_size
-        unchanged = (
-            size_matches
-            or (
-                recorded is not None
-                and local_file.exists()
-                and recorded.get("size") == info.file_size
+    def ensure_file(artifact_path: str) -> Path | None:
+        """Ensure a single artifact file exists locally; download directly if missing."""
+        local_path = artifact_dir / artifact_path
+        if local_path.exists():
+            return local_path
+        # Try direct download of the specific file without listing the entire artifact tree
+        try:
+            mlflow.artifacts.download_artifacts(  # type: ignore
+                run_id=run_id,
+                artifact_path=artifact_path,
+                dst_path=str(artifact_dir),
             )
-        )
-        if not unchanged:
-            try:
-                mlflow.artifacts.download_artifacts(  # type: ignore
-                    run_id=run_id,
-                    artifact_path=relative_path,
-                    dst_path=str(artifact_dir),
-                )
-            except Exception:
-                # If a concurrent process finished the download just now, accept cache
-                pass
-        if local_file.exists():
-            if recorded and isinstance(recorded.get("hash"), str) and size_matches:
-                file_hash = str(recorded["hash"])  # reuse recorded hash when safe
-            else:
-                file_hash = hash_file(local_file)
-        else:
-            file_hash = ""
-        updated_manifest[relative_path] = {"size": info.file_size, "hash": file_hash}
+            if local_path.exists():
+                return local_path
+        except Exception:
+            # Swallow and let callers decide on fallback
+            return None
+        return None
 
-    manifest_path.write_text(json.dumps(updated_manifest))
-    artifact_path = artifact_dir.as_posix() + "/"
-    artifacts = [x.path for x in client.list_artifacts(run_id)]
-    assert isinstance(artifacts, list)
-    assert len(artifacts) and isinstance(artifacts[0], str)
+    # Fast local path selection: avoid network when cache is present
+    selected_local: Path | None = None
     if use_best:
-        artifact = first_match(artifacts, "best")  # type: ignore
+        candidate = artifact_dir / "best_model.zip"
+        if candidate.exists():
+            selected_local = candidate
     else:
-        artifact = first_match(artifacts, mt1_name)  # type: ignore
-    assert artifact, f"{artifact}, {artifacts}, use_best: {use_best}"
+        # If exactly one non-best zip is present, use it without contacting server
+        non_best = [p for p in artifact_dir.glob("*.zip") if p.name != "best_model.zip"]
+        if len(non_best) == 1:
+            selected_local = non_best[0]
 
+    # If not resolved locally, determine run name with minimal calls
+    mt1_name_local = load_run_name_from_local()
+    if selected_local is None and not use_best and mt1_name_local:
+        candidate = artifact_dir / f"{mt1_name_local}.zip"
+        if candidate.exists():
+            selected_local = candidate
+
+    # If still unresolved and needed, fetch run_name from MLflow (single call)
+    mt1_name = mt1_name_local or str(mlflow.get_run(run_id).info.run_name)
+
+    # Ensure required files exist locally, downloading only the specific ones
+    if selected_local is None:
+        target_name = "best_model.zip" if use_best else f"{mt1_name}.zip"
+        selected_local = ensure_file(target_name)
+
+    # Opportunistically fetch VecNormalize stats if missing
+    try:
+        vec_path = artifact_dir / "vecnormalize.pkl"
+        if not vec_path.exists():
+            ensure_file("vecnormalize.pkl")
+    except Exception:
+        pass
+
+    # Final fallback: if still not found, list only top-level artifacts to locate the zip
+    if selected_local is None:
+        client = MlflowClient()
+        try:
+            artifacts: list[str] = [str(x.path) for x in client.list_artifacts(run_id)]
+        except Exception:
+            artifacts = []
+        artifact = first_match(artifacts, "best") if use_best else first_match(artifacts, mt1_name)
+        assert artifact, f"No model artifact found for run {run_id}; use_best={use_best}"
+        selected_local = ensure_file(artifact)  # attempt direct download by explicit path
+        assert selected_local and selected_local.exists(), "Failed to download selected artifact"
+
+    # Load the model from the resolved local path
     if env:
-        model = PPO.load(artifact_path + artifact, env=env)
+        model = PPO.load(str(selected_local), env=env)
     else:
-        model = PPO.load(artifact_path + artifact)
+        model = PPO.load(str(selected_local))
     return model, mt1_name
