@@ -1,0 +1,9 @@
+lora:
+  lora_rank: 12
+
+training:
+  mt1_name: basketball-v3
+  run_name: lora_12
+  run_id: 35a1ec6533674857ad1d2c2d4cdb96de
+  use_lora: true
+  render: true
