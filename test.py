@@ -3,7 +3,7 @@ import gymnasium as gym
 import metaworld  # noqa: F401
 from stable_baselines3 import PPO
 
-from mlflow_setup import load_model
+from train.mlflow_setup import load_model
 
 seed = 42
 model_folder = "models/"
