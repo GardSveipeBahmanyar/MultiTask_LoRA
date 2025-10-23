@@ -1,6 +1,0 @@
-training:
-  mt1_name: peg-unplug-side-v3
-  run_name: lora_fresh
-  run_id: null
-  use_lora: false
-  render: true
