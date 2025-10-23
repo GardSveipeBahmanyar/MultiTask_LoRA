@@ -203,6 +203,13 @@ def train(
                 **ppo_kwargs,
             )
 
+    # Ensure a unique run_folder for this execution to avoid cross-run artifact collisions
+    # Use a timestamp suffix, e.g., models/<run_name>-YYYYMMDD-HHMMSS
+    ts_suffix = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base_run_folder = training_info.run_folder or os.path.join(training_info.model_folder, training_info.run_name or training_info.mt1_name)
+    unique_run_folder = f"{base_run_folder}-{ts_suffix}"
+    # Rebind the training_info.run_folder to the unique path for this session without triggering validators
+    object.__setattr__(training_info, "run_folder", unique_run_folder)
     os.makedirs(training_info.run_folder, exist_ok=True)  # type: ignore
     # Create callbacks after envs are finalized
     callback = get_callbacks(
