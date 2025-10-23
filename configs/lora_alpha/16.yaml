@@ -1,0 +1,13 @@
+callback:
+  stop_on_success: false
+
+lora:
+  lora_rank: 8
+  lora_alpha: 16
+
+training:
+  mt1_name: hammer-v3
+  run_name: alpha_16
+  run_id: 35a1ec6533674857ad1d2c2d4cdb96de
+  use_lora: true
+  render: true
