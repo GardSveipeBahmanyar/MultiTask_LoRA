@@ -437,20 +437,29 @@ def load_model(
         relative_path = info.path
         local_file = artifact_dir / relative_path
         recorded = manifest.get(relative_path)
+        # Simple cache: if local file already exists with the same size, skip download
+        size_matches = local_file.exists() and local_file.stat().st_size == info.file_size
         unchanged = (
-            recorded is not None
-            and local_file.exists()
-            and recorded.get("size") == info.file_size
+            size_matches
+            or (
+                recorded is not None
+                and local_file.exists()
+                and recorded.get("size") == info.file_size
+            )
         )
         if not unchanged:
-            mlflow.artifacts.download_artifacts(  # type: ignore
-                run_id=run_id,
-                artifact_path=relative_path,
-                dst_path=str(artifact_dir),
-            )
+            try:
+                mlflow.artifacts.download_artifacts(  # type: ignore
+                    run_id=run_id,
+                    artifact_path=relative_path,
+                    dst_path=str(artifact_dir),
+                )
+            except Exception:
+                # If a concurrent process finished the download just now, accept cache
+                pass
         if local_file.exists():
-            if unchanged and recorded and isinstance(recorded.get("hash"), str):
-                file_hash = str(recorded["hash"])
+            if recorded and isinstance(recorded.get("hash"), str) and size_matches:
+                file_hash = str(recorded["hash"])  # reuse recorded hash when safe
             else:
                 file_hash = hash_file(local_file)
         else:
