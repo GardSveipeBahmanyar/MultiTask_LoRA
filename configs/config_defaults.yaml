@@ -50,4 +50,4 @@ training:
   vec_normalize: true
   render: true
   use_best: false
-  end_render_runs: 5
+  end_render_runs: 3
