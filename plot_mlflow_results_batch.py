@@ -2,10 +2,14 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy.ndimage import uniform_filter1d
-from mlflow_setup import get_rewards_and_timesteps_from_batch
+from train.mlflow_setup import get_rewards_and_timesteps_from_batch, get_flop_on_runs_in_batch
 
 
 def plot_reward_vs_efficiency(batch_id, title="MLflow Results Batch", save_path=None, smooth_window=10):
+    """
+    Plot reward vs (timesteps × trainable parameters) for all runs in a batch.
+    """
+
     all_rewards, all_timesteps, all_timesteps_times_trainable = get_rewards_and_timesteps_from_batch(batch_id)
 
     trainable_params = [ttt[0] // tt[0] if len(ttt) and len(tt) and tt[0] != 0 else 1
@@ -43,6 +47,10 @@ def plot_reward_vs_efficiency(batch_id, title="MLflow Results Batch", save_path=
 
 
 def plot_reward_vs_timesteps(batch_id, title="MLflow Results Batch", save_path=None, smooth_window=10):
+    """
+    Plot reward vs timesteps for all runs in a batch.
+    """
+
     all_rewards, all_timesteps, _ = get_rewards_and_timesteps_from_batch(batch_id)
 
     sns.set_style("whitegrid")
@@ -76,6 +84,10 @@ def plot_reward_vs_timesteps(batch_id, title="MLflow Results Batch", save_path=N
 
 
 def _prep_batch(batch_id, x_mode, smooth_window):
+    """
+    Hjelpefunksjon for plot_compare_batches.
+    x_mode: 'efficiency' (timesteps × trainable_params) eller 'timesteps'
+    """
     all_rewards, all_timesteps, all_timesteps_times_trainable = get_rewards_and_timesteps_from_batch(batch_id)
 
     if not all_rewards or not all_timesteps:
@@ -103,6 +115,7 @@ def _prep_batch(batch_id, x_mode, smooth_window):
     y_vals = [uniform_filter1d(r[:min_len], size=k) for r in all_rewards]
 
     return x_vals, y_vals
+
 
 
 def plot_compare_batches(
@@ -161,58 +174,55 @@ def plot_compare_batches(
     return fig, ax
 
 
-def plot_efficiency_ratio(batch_id, title="Efficiency Ratio (Reward / Compute)", save_path=None, smooth_window=10, eps=1e-9):
-    """
-    Efficiency ratio = Reward / (Timesteps × Trainable Parameters)
-    Bruker samme input som plot_reward_vs_efficiency, men plottet viser ratio.
-    """
-    all_rewards, all_timesteps, all_timesteps_times_trainable = get_rewards_and_timesteps_from_batch(batch_id)
-
-    trainable_params = [
-        (ttt[0] // tt[0]) if (len(ttt) and len(tt) and tt[0] != 0) else 1
-        for ttt, tt in zip(all_timesteps_times_trainable, all_timesteps)
-    ]
-
+def compare_flop_between_runs(batch_id: str):
+    all_rewards, all_timesteps, _ = get_rewards_and_timesteps_from_batch(batch_id)
+    flop_runs = get_flop_on_runs_in_batch(batch_id)
+    for run in flop_runs:
+        print(run)
+    
     sns.set_style("whitegrid")
     fig, ax = plt.subplots(figsize=(10, 8))
+    
+    flop_estimates = []
 
-    min_len = min(len(r) for r in all_rewards)
-    x_compute = [np.array(t[:min_len]) * tp for t, tp in zip(all_timesteps, trainable_params)]
-    smoothed_rewards = [uniform_filter1d(r[:min_len], size=max(1, min(smooth_window, min_len))) for r in all_rewards]
+    colors = sns.color_palette("husl", len(all_rewards))
 
-    ratios = [y / (x + eps) for x, y in zip(x_compute, smoothed_rewards)]
+    for i, (rewards, timesteps, flop_data) in enumerate(zip(all_rewards, all_timesteps, flop_runs)):
+        run_name = flop_data.get("run_name", f"Run {i+1}")
+        flop_per_update_total = int(flop_data.get('flop_per_update_total', '0'))
+        n_steps = int(flop_data.get('n_steps', '1'))
+        n_envs = int(flop_data.get('n_envs', '1'))
 
-    for x, r in zip(x_compute, ratios):
-        ax.plot(x, r, alpha=0.2, linewidth=1)
+        flop_per_timestep = flop_per_update_total / (n_steps * n_envs)
+        flops = [int(ts) * flop_per_timestep / 1e12 for ts in timesteps]  
+        flop_estimates.append(flops)
 
-    mean_x = np.mean(x_compute, axis=0)
-    mean_ratio = np.mean(ratios, axis=0)
-    std_ratio = np.std(ratios, axis=0)
+        smoothed_rewards = uniform_filter1d(rewards, size=20)
 
-    ax.plot(mean_x, mean_ratio, linewidth=2.5, label="Mean efficiency ratio")
-    ax.fill_between(mean_x, mean_ratio - std_ratio, mean_ratio + std_ratio, alpha=0.2)
+        line, = ax.plot(flops, smoothed_rewards[:len(flops)], color=colors[i], linewidth=1.8, label=run_name)
 
-    ax.set_xlabel("Timesteps × Trainable Parameters")
-    ax.set_ylabel("Efficiency Ratio (Reward / Compute)")
-    ax.set_title(title)
-    ax.legend()
-    ax.ticklabel_format(style='sci', axis='x', scilimits=(0, 0))
+        ax.text(flops[-1], smoothed_rewards[min(len(flops), len(smoothed_rewards)) - 1], f" {run_name}", color=colors[i], fontsize=9, va="center")
+
+    ax.set_xlabel("Total Compute (×10¹² FLOPs)", fontsize=12)
+    ax.set_ylabel("Average Episode Reward", fontsize=12)
+    ax.set_title("Compute Efficiency: LoRA Fine-tuning vs Full Fine-tuning", fontsize=14, weight="bold")
+
+    ax.legend(title="Run", loc="best", fontsize=9)
     fig.tight_layout()
-
-    if save_path:
-        fig.savefig(save_path, bbox_inches="tight", dpi=300)
-        print(f"✅ Saved to {save_path}")
-    else:
-        plt.show()
+    fig.savefig("flop_vs_reward.png", bbox_inches="tight", dpi=300)
+    print("✅ Saved to 'flop_vs_reward.png'")
+    return fig, ax
 
 
+# lora_batch_id = "cee2e670edc144508fe54f98753a1df6"
+# full_batch_id = "35d47299a07245aeab49b3fbe09d501f"
 
-lora_batch_id = "cee2e670edc144508fe54f98753a1df6"
-full_batch_id = "35d47299a07245aeab49b3fbe09d501f"
+# smooth_factor = 20
 
-smooth_factor = 20
+# plot_reward_vs_efficiency(lora_batch_id, title="LoRA Runs", save_path="lora_runs_efficiency.png", smooth_window=smooth_factor)
+# plot_reward_vs_efficiency(full_batch_id, title="Full Model Runs", save_path="full_model_runs_efficiency.png", smooth_window=smooth_factor)
+# plot_compare_batches(lora_batch_id, full_batch_id, x_mode="efficiency", title="LoRA vs Full — Efficiency", save_path="compare_efficiency.png", smooth_window=smooth_factor)
+# plot_compare_batches(lora_batch_id, full_batch_id, x_mode="timesteps",  title="LoRA vs Full — Timesteps",  save_path="compare_timesteps.png", smooth_window=smooth_factor)
 
-plot_reward_vs_efficiency(lora_batch_id, title="LoRA Runs", save_path="lora_runs_efficiency.png", smooth_window=smooth_factor)
-plot_reward_vs_efficiency(full_batch_id, title="Full Model Runs", save_path="full_model_runs_efficiency.png", smooth_window=smooth_factor)
-plot_compare_batches(lora_batch_id, full_batch_id, x_mode="efficiency", title="LoRA vs Full — Efficiency", save_path="compare_efficiency.png", smooth_window=smooth_factor)
-plot_compare_batches(lora_batch_id, full_batch_id, x_mode="timesteps",  title="LoRA vs Full — Timesteps",  save_path="compare_timesteps.png", smooth_window=smooth_factor)
+batch_test_flop = "b128a4048aa4498a966b820a5348f501"
+compare_flop_between_runs(batch_test_flop)

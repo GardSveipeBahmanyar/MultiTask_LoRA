@@ -160,16 +160,11 @@ class MLflowCallback(BaseCallback):
             n_epochs = getattr(self.model, "n_epochs")
             env = self.model.get_env()
             n_envs = getattr(env, "num_envs", 1)
-            
-            ##print everything in one line
-            print(f"[FLOP logging] n_steps: {n_steps}, n_epochs: {n_epochs}, n_envs: {n_envs}, action_dim: {action_dim}")
 
-
-
-            # Rollout: forward per sample (policy + value + distribusjon)
+            # Rollout: forward per sample (policy + value + distribution)
             flop_per_update_rollout = int(f_fwd * n_steps * n_envs)
 
-            # Trening: (forward + backward) per sample, ganger n_epochs
+            # Training: (forward + backward) per sample, times n_epochs
             flop_per_update_train = int(f_tot * n_steps * n_envs * n_epochs)
 
             flop_per_update_total = flop_per_update_rollout + flop_per_update_train
@@ -179,6 +174,8 @@ class MLflowCallback(BaseCallback):
             mlflow.log_param("flop_per_update_rollout", int(flop_per_update_rollout))
             mlflow.log_param("flop_per_update_train", int(flop_per_update_train))
             mlflow.log_param("flop_per_update_total", int(flop_per_update_total))
+            mlflow.log_param("n_steps", int(n_steps))
+            mlflow.log_param("n_envs", int(n_envs))
 
         except Exception as e:
             print(f"[FLOP logging] Skipping due to error: {e}")
@@ -270,6 +267,45 @@ def get_rewards_and_timesteps_from_batch(
     ]
 
     return rewards, timesteps, timesteps_times_trainable
+
+def get_flop_on_runs_in_batch(batch_id: str):
+    flop_runs = []
+    parent_run = client.get_run(batch_id)
+    experiment_id = parent_run.info.experiment_id
+    finished_runs = client.search_runs(
+            [experiment_id],
+            filter_string=(f'tags.mlflow.parentRunId = "{batch_id}"'),
+            order_by=["attributes.start_time ASC"],
+            max_results=10000,
+        )
+    for run in finished_runs:
+        flop_data = {}
+
+        run_id = run.info.run_id
+        run_name = run.info.run_name
+        flop_data["run_id"] = run_id
+        flop_data["run_name"] = run_name
+
+        flop_fwd = run.data.params.get("forward_flop")
+        flop_bwd = run.data.params.get("backward_flop")
+        flop_total = run.data.params.get("total_flop_per_sample")
+        n_steps = run.data.params.get("n_steps")
+        n_envs = run.data.params.get("n_envs")
+        flop_per_update_rollout = run.data.params.get("flop_per_update_rollout")
+        flop_per_update_train = run.data.params.get("flop_per_update_train")
+        flop_per_update_total = run.data.params.get("flop_per_update_total")
+
+        flop_data["flop_fwd"] = flop_fwd
+        flop_data["flop_bwd"] = flop_bwd
+        flop_data["flop_total"] = flop_total
+        flop_data["n_steps"] = n_steps
+        flop_data["n_envs"] = n_envs
+        flop_data["flop_per_update_rollout"] = flop_per_update_rollout
+        flop_data["flop_per_update_train"] = flop_per_update_train
+        flop_data["flop_per_update_total"] = flop_per_update_total
+
+        flop_runs.append(flop_data)
+    return flop_runs
 
 
 def get_rewards_and_timesteps(
