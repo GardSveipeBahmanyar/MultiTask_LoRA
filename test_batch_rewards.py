@@ -1,41 +1,47 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
+from typing import Any
 
 from train.mlflow_setup import get_rewards_and_timesteps_from_batch
 
 BATCH_RUN_CONFIGS = {
     "Mean Reward (Baseline)": {
-        "run_id": "b61d6928b8464be48e9472bc0a6e2883",
+        "run_id": "7e272237228e40c6913fe8fc9d782483",
         "color": "tab:blue",
         "fill_alpha": 0.2,
+        "forward_backward_flops": 3976859,
     },
-    # "Mean Reward (LoRA)": {
-    #     "run_id": "cee2e670edc144508fe54f98753a1df6",
-    #     "color": "tab:orange",
-    #     "fill_alpha": 0.15,
-    # },
+    "Mean Reward (LoRA)": {
+        "run_id": "c8a61fb9aa9c4416b1966ce912e9b7ea",
+        "color": "tab:orange",
+        "fill_alpha": 0.15,
+        "forward_backward_flops": 2832155,
+    },
 }
 
 
 def _compute_mean_and_band(
-    batch_run_id: str,
+    config: dict[str, Any],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    rewards, _, timesteps = get_rewards_and_timesteps_from_batch(
-        batch_run_id, min_success_rate=0.8
+    run_id = config["run_id"]
+    rewards,_ , _, timesteps = get_rewards_and_timesteps_from_batch(
+        run_id,
+        min_success_rate=0.8,
+        default_forward_backward_flops=config.get("forward_backward_flops"),
     )
 
     step_arrays = [
         np.asarray(steps, dtype=float) for steps in timesteps if len(steps) > 0
     ]
     if not step_arrays:
-        print(f"No step data available for batch run ID {batch_run_id}.")
+        print(f"No step data available for batch run ID {run_id}.")
         return None
 
     all_steps = np.unique(np.concatenate(step_arrays))
 
     if all_steps.size == 0:
-        print(f"No reward data available for batch run ID {batch_run_id}.")
+        print(f"No reward data available for batch run ID {run_id}.")
         return None
 
     interpolated_rewards = []
@@ -56,7 +62,7 @@ def _compute_mean_and_band(
         interpolated_rewards.append(interpolated)
 
     if not interpolated_rewards:
-        print(f"Not enough data to compute statistics for batch {batch_run_id}.")
+        print(f"Not enough data to compute statistics for batch {run_id}.")
         return None
 
     reward_matrix = np.vstack(interpolated_rewards)
@@ -91,7 +97,7 @@ def main() -> None:
         str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
     ] = {}
     for label, config in BATCH_RUN_CONFIGS.items():
-        stats = _compute_mean_and_band(config["run_id"])
+        stats = _compute_mean_and_band(config)
         if stats is not None:
             computed_stats[label] = stats
 

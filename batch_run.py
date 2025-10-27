@@ -87,7 +87,7 @@ def _distribute_child_runs(
     finished_runs: list[tuple[str, str]] = []
     for run in child_runs:
         status = getattr(run.info, "status", "")
-        if status not in {"FINISHED"}:
+        if not status:
             unfinished_runs.append(run.info.run_id)
             continue
         run_name = run.info.run_name or run.data.tags.get("mlflow.runName")  # type: ignore[arg-type]

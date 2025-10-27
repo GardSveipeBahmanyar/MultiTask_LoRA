@@ -15,6 +15,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import VecEnv
 import gymnasium as gym
 import yaml
+import torch
 
 from configs.config import TrainingInfo
 from train.render_gif import render_gif
@@ -145,7 +146,12 @@ class MLflowCallback(BaseCallback):
         return float(mean_reward), float(std_reward) if std_reward is not None else None
 
     def _on_training_start(self) -> None:
-        mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
+        trainable_parameters = get_trainable_parameters(self.model)
+        mlflow.log_param("trainable_parameters", trainable_parameters)
+        mlflow.log_param(
+            "forward_backward_flops",
+            estimate_forward_backward_flops(self.model),
+        )
 
     def _on_step(self) -> bool:
         """
@@ -201,7 +207,13 @@ client = mlflow.MlflowClient()
 def get_rewards_and_timesteps_from_batch(
     batch_run_id: str,
     min_success_rate: float | None = None,
-) -> tuple[list[list[float]], list[list[int]], list[list[float]]]:
+    default_forward_backward_flops: float | None = None,
+) -> tuple[
+    list[list[float]],
+    list[list[int]],
+    list[list[float]],
+    list[list[float]],
+]:
     parent_run = client.get_run(batch_run_id)
     experiment_id = parent_run.info.experiment_id
     filter_parts = [f'tags.mlflow.parentRunId = "{batch_run_id}"']
@@ -216,6 +228,7 @@ def get_rewards_and_timesteps_from_batch(
     )
 
     trainable_params = []
+    forward_backward_flops = []
     for run in finished_runs:
         raw = run.data.params.get("trainable_params")
         if raw is None:
@@ -224,6 +237,19 @@ def get_rewards_and_timesteps_from_batch(
             trainable_params.append(float(raw) if raw is not None else 0.0)
         except (TypeError, ValueError):
             trainable_params.append(0.0)
+        raw_flops = run.data.params.get("forward_backward_flops")
+        try:
+            if raw_flops is not None:
+                forward_backward_flops.append(float(raw_flops))
+            elif default_forward_backward_flops is not None:
+                forward_backward_flops.append(float(default_forward_backward_flops))
+            else:
+                forward_backward_flops.append(0.0)
+        except (TypeError, ValueError):
+            if default_forward_backward_flops is not None:
+                forward_backward_flops.append(float(default_forward_backward_flops))
+            else:
+                forward_backward_flops.append(0.0)
 
     metric_histories = [
         client.get_metric_history(run.info.run_id, "reward") for run in finished_runs
@@ -235,8 +261,12 @@ def get_rewards_and_timesteps_from_batch(
         [step * trainable_params[idx] for step in history_steps]
         for idx, history_steps in enumerate(timesteps)
     ]
+    timesteps_times_flops = [
+        [step * forward_backward_flops[idx] for step in history_steps]
+        for idx, history_steps in enumerate(timesteps)
+    ]
 
-    return rewards, timesteps, timesteps_times_trainable
+    return rewards, timesteps, timesteps_times_trainable, timesteps_times_flops
 
 
 def get_rewards_and_timesteps(
@@ -281,6 +311,117 @@ def get_trainable_parameters(model: BaseAlgorithm | None = None) -> int:
     if model is None:
         return 0
     return sum(p.numel() for p in model.policy.parameters() if p.requires_grad)
+
+
+def _sample_observation(policy: Any) -> Any | None:
+    observation_space = getattr(policy, "observation_space", None)
+    if observation_space is None:
+        return None
+    try:
+        return observation_space.sample()
+    except Exception:
+        return None
+
+
+def _flatten_tensors(value: Any) -> list[torch.Tensor]:
+    if torch.is_tensor(value):
+        return [value]
+    if isinstance(value, dict):
+        tensors: list[torch.Tensor] = []
+        for item in value.values():
+            tensors.extend(_flatten_tensors(item))
+        return tensors
+    if isinstance(value, (list, tuple)):
+        tensors = []
+        for item in value:
+            tensors.extend(_flatten_tensors(item))
+        return tensors
+    return []
+
+
+def _clear_gradients(module: torch.nn.Module) -> None:
+    for param in module.parameters():
+        if param.grad is not None:
+            param.grad = None
+
+
+def _build_dummy_loss(outputs: Any, device: torch.device) -> torch.Tensor:
+    tensors = _flatten_tensors(outputs)
+    if not tensors:
+        return torch.zeros((), device=device)
+    return sum(t.float().pow(2).mean() for t in tensors)
+
+
+def estimate_forward_backward_flops(model: BaseAlgorithm | None = None) -> int:
+    """Measure FLOPs for a single forward and backward pass of the policy."""
+    if model is None or getattr(model, "policy", None) is None:
+        return 0
+
+    try:
+        from torch import profiler  # type: ignore
+    except (ImportError, AttributeError):
+        return 0
+
+    policy = model.policy
+    sample = _sample_observation(policy)
+    if sample is None:
+        return 0
+
+    try:
+        obs_tensor, _ = policy.obs_to_tensor(sample)
+    except Exception:
+        return 0
+
+    device = getattr(policy, "device", torch.device("cpu"))
+
+    def _move_to_device(value: Any) -> Any:
+        if torch.is_tensor(value):
+            return value.to(device)
+        if isinstance(value, dict):
+            return {key: _move_to_device(val) for key, val in value.items()}
+        if isinstance(value, (list, tuple)):
+            converted = [_move_to_device(item) for item in value]
+            return type(value)(converted)
+        return value
+
+    obs_tensor = _move_to_device(obs_tensor)
+
+    original_mode = policy.training
+    policy.train(True)
+    _clear_gradients(policy)
+
+    activities = [torch.profiler.ProfilerActivity.CPU]
+    if isinstance(device, torch.device) and device.type == "cuda":
+        activities.append(torch.profiler.ProfilerActivity.CUDA)
+
+    total_flops = 0
+    try:
+        with profiler.profile(
+            activities=activities,
+            record_shapes=False,
+            profile_memory=False,
+            with_flops=True,
+        ) as prof:
+            outputs = policy(obs_tensor, deterministic=True)
+            loss = _build_dummy_loss(outputs, device)
+            loss.backward()
+            if isinstance(device, torch.device) and device.type == "cuda":
+                torch.cuda.synchronize(device)
+
+        total_flops = int(
+            sum(
+                evt.flops
+                for evt in prof.key_averages()
+                if getattr(evt, "flops", None) is not None
+            )
+        )
+    except Exception:
+        total_flops = 0
+    finally:
+        _clear_gradients(policy)
+        policy.train(original_mode)
+
+    return max(total_flops, 0)
 
 
 def log_model(
