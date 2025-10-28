@@ -1,0 +1,5 @@
+training:
+  mt1_name: hammer-v3
+  run_id: 35a1ec6533674857ad1d2c2d4cdb96de
+  use_lora: false
+  render: false

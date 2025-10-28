@@ -174,7 +174,10 @@ def plot_compare_batches(
     return fig, ax
 
 
-def compare_flop_between_runs(batch_id: str):
+def compare_flop_between_runs(batch_id: str, save_path: str = "flop_vs_reward.png"):
+    """
+    Plot reward vs estimated FLOPs for all runs in a batch.
+    """
     all_rewards, all_timesteps, _ = get_rewards_and_timesteps_from_batch(batch_id)
     flop_runs = get_flop_on_runs_in_batch(batch_id)
     for run in flop_runs:
@@ -182,7 +185,7 @@ def compare_flop_between_runs(batch_id: str):
     
     sns.set_style("whitegrid")
     fig, ax = plt.subplots(figsize=(10, 8))
-    
+
     flop_estimates = []
 
     colors = sns.color_palette("husl", len(all_rewards))
@@ -209,20 +212,108 @@ def compare_flop_between_runs(batch_id: str):
 
     ax.legend(title="Run", loc="best", fontsize=9)
     fig.tight_layout()
-    fig.savefig("flop_vs_reward.png", bbox_inches="tight", dpi=300)
-    print("✅ Saved to 'flop_vs_reward.png'")
+    fig.savefig(save_path, bbox_inches="tight", dpi=300)
+    print("✅ Saved to ", save_path)
+    return fig, ax
+
+def plot_compare_batches_flops(
+    lora_batch_id,
+    full_batch_id,
+    lora_label="LoRA",
+    full_label="Full",
+    smooth_window=20,
+    units="TFLOPs",           # "GFLOPs", "TFLOPs", "PFLOPs"
+    title=None,
+    save_path=None,
+):
+    scale = {"GFLOPs":1e9, "TFLOPs":1e12, "PFLOPs":1e15}.get(units, 1e12)
+
+    sns.set_style("whitegrid")
+    fig, ax = plt.subplots(figsize=(12, 6))
+
+    x_lora, y_lora = _prep_batch_flops(lora_batch_id, smooth_window, scale)
+    x_full, y_full = _prep_batch_flops(full_batch_id, smooth_window, scale)
+
+    # Finn felles lengde på tvers av alle kurver i begge batcher
+    min_len_lora = min(len(x) for x in x_lora)
+    min_len_full = min(len(x) for x in x_full)
+    m = min(min_len_lora, min_len_full)
+
+    # Kutt alle til felles lengde og stack
+    X_lora = np.stack([x[:m] for x in x_lora], axis=0)
+    Y_lora = np.stack([y[:m] for y in y_lora], axis=0)
+    X_full = np.stack([x[:m] for x in x_full], axis=0)
+    Y_full = np.stack([y[:m] for y in y_full], axis=0)
+
+    # x antas lik innen batch (samme tidssteg*FLOPs), ta middel
+    x_lora_mean = X_lora.mean(axis=0)
+    x_full_mean = X_full.mean(axis=0)
+
+    y_lora_mean = Y_lora.mean(axis=0)
+    y_lora_std  = Y_lora.std(axis=0)
+
+    y_full_mean = Y_full.mean(axis=0)
+    y_full_std  = Y_full.std(axis=0)
+
+    ax.plot(x_lora_mean, y_lora_mean, linewidth=2.2, label=lora_label)
+    ax.fill_between(x_lora_mean, y_lora_mean - y_lora_std, y_lora_mean + y_lora_std, alpha=0.2)
+
+    ax.plot(x_full_mean, y_full_mean, linewidth=2.2, label=full_label)
+    ax.fill_between(x_full_mean, y_full_mean - y_full_std, y_full_mean + y_full_std, alpha=0.2)
+
+    ax.set_xlabel(f"Total compute ({units})")
+    ax.set_ylabel("Average episode reward")
+    ax.set_title(title or f"{lora_label} vs {full_label} — Reward vs Compute")
+    ax.legend()
+    ax.ticklabel_format(style='sci', axis='x', scilimits=(0, 0))
+    fig.tight_layout()
+
+    if save_path:
+        fig.savefig(save_path, bbox_inches="tight", dpi=300)
+        print(f"✅ Saved to {save_path}")
+
     return fig, ax
 
 
-# lora_batch_id = "cee2e670edc144508fe54f98753a1df6"
-# full_batch_id = "35d47299a07245aeab49b3fbe09d501f"
+def _prep_batch_flops(batch_id, smooth_window, scale):
+    """Returnerer lister av (x=FLOPs, y=smoothet reward) per run, uten interpolering."""
+    all_rewards, all_timesteps, _ = get_rewards_and_timesteps_from_batch(batch_id)
+    flop_runs = get_flop_on_runs_in_batch(batch_id)
+    n = min(len(all_rewards), len(all_timesteps), len(flop_runs))
+    if n == 0:
+        raise ValueError("Batch ser tom ut.")
 
-# smooth_factor = 20
+    xs, ys = [], []
+    for rewards, timesteps, flop_data in zip(all_rewards[:n], all_timesteps[:n], flop_runs[:n]):
+        if len(rewards) == 0 or len(timesteps) == 0:
+            continue
 
-# plot_reward_vs_efficiency(lora_batch_id, title="LoRA Runs", save_path="lora_runs_efficiency.png", smooth_window=smooth_factor)
-# plot_reward_vs_efficiency(full_batch_id, title="Full Model Runs", save_path="full_model_runs_efficiency.png", smooth_window=smooth_factor)
-# plot_compare_batches(lora_batch_id, full_batch_id, x_mode="efficiency", title="LoRA vs Full — Efficiency", save_path="compare_efficiency.png", smooth_window=smooth_factor)
-# plot_compare_batches(lora_batch_id, full_batch_id, x_mode="timesteps",  title="LoRA vs Full — Timesteps",  save_path="compare_timesteps.png", smooth_window=smooth_factor)
+        flop_total = int(flop_data.get("flop_per_update_total", "0"))
+        n_steps    = int(flop_data.get("n_steps", "1"))
+        n_envs     = int(flop_data.get("n_envs", "1"))
+        denom = max(n_steps * n_envs, 1)
+        flop_per_timestep = flop_total / denom  # FLOPs per env-step
 
-batch_test_flop = "b128a4048aa4498a966b820a5348f501"
-compare_flop_between_runs(batch_test_flop)
+        m = min(len(rewards), len(timesteps))
+        rewards = np.asarray(rewards[:m], dtype=float)
+        timesteps = np.asarray(timesteps[:m], dtype=float)
+
+        x = timesteps * (flop_per_timestep / scale)
+        k = max(1, min(int(smooth_window), len(rewards)))
+        y = uniform_filter1d(rewards, size=k)
+
+        xs.append(x)
+        ys.append(y)
+
+    if not xs:
+        raise ValueError("Fant ingen gyldige serier i batchen.")
+    return xs, ys
+
+
+def __main__():
+    batch_test_flop = "b128a4048aa4498a966b820a5348f501"
+    lora_batch = "233421a8d25c49e2bb8cb66de0c78fad"
+    full_batch = "15a1c237e2a248c68e8ce1df0130977e"
+
+    compare_flop_between_runs(batch_test_flop, save_path="flop_vs_reward_test.png")
+    plot_compare_batches_flops(lora_batch, full_batch, save_path="compare_flops.png")
