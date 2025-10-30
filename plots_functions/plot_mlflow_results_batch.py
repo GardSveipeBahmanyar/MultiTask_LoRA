@@ -310,10 +310,65 @@ def _prep_batch_flops(batch_id, smooth_window, scale):
     return xs, ys
 
 
-def __main__():
-    batch_test_flop = "b128a4048aa4498a966b820a5348f501"
-    lora_batch = "233421a8d25c49e2bb8cb66de0c78fad"
-    full_batch = "15a1c237e2a248c68e8ce1df0130977e"
+def plot_batches_flops(batch_ids, labels=None, smooth_window=20, units="TFLOPs", title=None, save_path=None):
+    scale = {"GFLOPs":1e9, "TFLOPs":1e12, "PFLOPs":1e15}.get(units, 1e12)
 
-    compare_flop_between_runs(batch_test_flop, save_path="flop_vs_reward_test.png")
-    plot_compare_batches_flops(lora_batch, full_batch, save_path="compare_flops.png")
+    sns.set_style("whitegrid")
+    fig, ax = plt.subplots(figsize=(12, 6))
+
+    for i, batch_id in enumerate(batch_ids):
+        label = labels[i] if labels and i < len(labels) else f"Batch {batch_id}"
+        x_vals, y_vals = _prep_batch_flops(batch_id, smooth_window, scale)
+
+        min_len = min(len(x) for x in x_vals)
+        x_vals = [x[:min_len] for x in x_vals]
+        y_vals = [y[:min_len] for y in y_vals]
+
+        X = np.stack(x_vals, axis=0)
+        Y = np.stack(y_vals, axis=0)
+
+        x_mean = X.mean(axis=0)
+        y_mean = Y.mean(axis=0)
+        y_std  = Y.std(axis=0)
+
+        ax.plot(x_mean, y_mean, linewidth=2.2, label=label)
+        ax.fill_between(x_mean, y_mean - y_std, y_mean + y_std, alpha=0.2)
+
+    ax.set_xlabel(f"Total compute ({units})")
+    ax.set_ylabel("Average episode reward")
+    ax.set_title(title or "Reward vs Compute for Multiple Batches")
+    ax.legend()
+    ax.ticklabel_format(style='sci', axis='x', scilimits=(0, 0))
+    fig.tight_layout()
+
+    if save_path:
+        fig.savefig(save_path, bbox_inches="tight", dpi=300)
+        print(f"✅ Saved to {save_path}")
+    print("✅ Plotted batches FLOPs comparison.")
+    return fig, ax
+
+
+print("hei")
+if __name__ == "__main__":
+    # batch_test_flop = "b128a4048aa4498a966b820a5348f501"
+    # lora_batch = "233421a8d25c49e2bb8cb66de0c78fad"
+    # full_batch = "15a1c237e2a248c68e8ce1df0130977e"
+
+    # compare_flop_between_runs(batch_test_flop, save_path="flop_vs_reward_test.png")
+    # plot_compare_batches_flops(lora_batch, full_batch, save_path="compare_flops.png")
+    full = "93fa755c357f470db8e6dd1d1cfcadfc"
+    rank2 = "f94e4acf586c485b981468f43b73e4d3"
+    rank4 = "c660a7afd26641b2b89366176df898cd"
+    rank8 = "c33b5aea707c49b3a59d5448e9baea3e"
+    rank12 = "80052b9299244b74be9d1ca0c9e3262d"
+
+    batch_ids = [full, rank2, rank4, rank8, rank12]
+    labels = ["Full", "LoRA Rank 2", "LoRA Rank 4", "LoRA Rank 8", "LoRA Rank 12"]
+    plot_batches_flops(
+        batch_ids,
+        labels=labels,
+        smooth_window=20,
+        units="TFLOPs",
+        title="Reward vs Compute for Different LoRA Ranks",
+        save_path="compare_lora_ranks_flops.png"
+    )

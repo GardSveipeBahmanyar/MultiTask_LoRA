@@ -303,7 +303,7 @@ def get_flop_on_runs_in_batch(batch_id: str):
         flop_data["flop_per_update_rollout"] = flop_per_update_rollout
         flop_data["flop_per_update_train"] = flop_per_update_train
         flop_data["flop_per_update_total"] = flop_per_update_total
-
+        
         flop_runs.append(flop_data)
     return flop_runs
 
