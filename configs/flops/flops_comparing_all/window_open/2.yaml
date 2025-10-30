@@ -1,9 +1,9 @@
 lora:
-  lora_rank: 4
+  lora_rank: 2
 
 training:
-  mt1_name: peg-unplug-side-v3
-  run_name: rank_4
+  mt1_name: window-open-v3
+  run_name: rank_2
   run_id: 35a1ec6533674857ad1d2c2d4cdb96de
   use_lora: true
   render: true
