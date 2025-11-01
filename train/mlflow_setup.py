@@ -470,8 +470,8 @@ def load_model(
         if candidate.exists():
             selected_local = candidate
 
-    # If still unresolved and needed, fetch run_name from MLflow (single call)
-    mt1_name = mt1_name_local or str(mlflow.get_run(run_id).info.run_name)
+    # Defer determining mt1_name until after artifact selection; prefer artifact stem over run_name
+    mt1_name: str | None = mt1_name_local
 
     # Ensure required files exist locally, downloading only the specific ones
     if selected_local is None:
@@ -486,21 +486,66 @@ def load_model(
     except Exception:
         pass
 
-    # Final fallback: if still not found, list only top-level artifacts to locate the zip
+    # Final fallback: if still not found, search artifacts recursively to locate the zip
     if selected_local is None:
         client = MlflowClient()
-        try:
-            artifacts: list[str] = [str(x.path) for x in client.list_artifacts(run_id)]
-        except Exception:
-            artifacts = []
-        artifact = first_match(artifacts, "best") if use_best else first_match(artifacts, mt1_name)
+
+        def list_all(run: str, prefix: str | None = None) -> list[str]:
+            out: list[str] = []
+            try:
+                items = client.list_artifacts(run, path=prefix) if prefix else client.list_artifacts(run)
+            except Exception:
+                return out
+            for it in items:
+                p = str(it.path)
+                if hasattr(it, "is_dir") and it.is_dir:  # type: ignore[attr-defined]
+                    out.extend(list_all(run, p))
+                else:
+                    out.append(p)
+            return out
+
+        all_paths = list_all(run_id)
+        # Prefer best model when requested
+        if use_best:
+            artifact = first_match(all_paths, "best")
+        else:
+            # Find any non-best zip; prefer names that look like MT1 task files (contain '-v')
+            zips = [p for p in all_paths if p.endswith('.zip') and 'best' not in p]
+            preferred = [p for p in zips if '-v' in Path(p).stem]
+            artifact = preferred[0] if preferred else (zips[0] if zips else None)
         assert artifact, f"No model artifact found for run {run_id}; use_best={use_best}"
-        selected_local = ensure_file(artifact)  # attempt direct download by explicit path
+        selected_local = ensure_file(artifact)
         assert selected_local and selected_local.exists(), "Failed to download selected artifact"
+        # If not using best, infer task name from artifact filename
+        if not use_best and mt1_name is None:
+            try:
+                mt1_name = Path(artifact).stem
+            except Exception:
+                mt1_name = None
 
     # Load the model from the resolved local path
     if env:
         model = PPO.load(str(selected_local), env=env)
     else:
         model = PPO.load(str(selected_local))
+    # Resolve mt1_name if still unknown
+    if mt1_name is None:
+        # Try local YAML again
+        try:
+            info_path = artifact_dir / "training_info.yaml"
+            if info_path.exists():
+                data = yaml.safe_load(info_path.read_text())
+                if isinstance(data, dict):
+                    training = data.get("training")
+                    if isinstance(training, dict):
+                        rn = training.get("run_name") or training.get("mt1_name")
+                        if isinstance(rn, str) and rn:
+                            mt1_name = rn
+        except Exception:
+            pass
+    if mt1_name is None:
+        try:
+            mt1_name = str(mlflow.get_run(run_id).info.run_name)
+        except Exception:
+            mt1_name = selected_local.stem if selected_local is not None else "unknown"
     return model, mt1_name
