@@ -1,0 +1,9 @@
+lora:
+  lora_rank: 4
+
+training:
+  mt1_name: pick-place-v3
+  run_name: pick-place-4
+  run_id: fcfdad924d23403bb5430e4e4586407b
+  use_lora: true
+  render: true

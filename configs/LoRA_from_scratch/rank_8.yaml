@@ -4,6 +4,6 @@ lora:
 training:
   mt1_name: pick-place-v3
   run_name: rank_8
-  run_id: 31d04a659cc94d77857e1dc163384cdf
+  run_id: 77402618c58b4a02a83efe86af8b1dec
   use_lora: true
   render: true
