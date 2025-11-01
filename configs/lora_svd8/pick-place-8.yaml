@@ -1,0 +1,9 @@
+lora:
+  lora_rank: 8
+
+training:
+  mt1_name: pick-place-v3
+  run_name: pick-place-8
+  run_id: 990179435a494bba9adb90d6bce2a913
+  use_lora: true
+  render: true

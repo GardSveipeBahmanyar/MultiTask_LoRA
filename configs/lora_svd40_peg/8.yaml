@@ -1,0 +1,9 @@
+lora:
+  lora_rank: 8
+
+training:
+  mt1_name: peg-unplug-side-v3
+  run_name: rank_8
+  run_id: aab573bdae71411d954aba10f6d7cf61
+  use_lora: true
+  render: true

@@ -43,7 +43,7 @@ training:
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 1e6
+  timesteps: 2e6
   run_id: null
   use_lora: false
   seed: -1

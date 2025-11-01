@@ -1,0 +1,6 @@
+training:
+  mt1_name: peg-unplug-side-v3
+  run_name: full
+  run_id: aab573bdae71411d954aba10f6d7cf61
+  use_lora: false
+  render: true
