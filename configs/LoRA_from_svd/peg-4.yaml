@@ -4,6 +4,6 @@ lora:
 training:
   mt1_name: peg-unplug-side-v3
   run_name: peg-4
-  run_id: fcfdad924d23403bb5430e4e4586407b
+  run_id: 990179435a494bba9adb90d6bce2a913
   use_lora: true
   render: true
