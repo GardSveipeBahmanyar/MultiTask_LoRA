@@ -15,7 +15,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import VecEnv
 import gymnasium as gym
 import yaml
-
+from .flop_calculations import get_flop_estimate
 from configs.config import TrainingInfo
 from train.render_gif import render_gif
 
@@ -131,6 +131,11 @@ class MLflowCallback(BaseCallback):
         self.reward_hook = reward_hook
         self._eval_callback = None
 
+        self._flop_fwd_per_sample = 0
+        self._flop_tot_per_sample = 0
+        self._n_epochs = 1
+        self._flop_step_ = None
+
     def attach_eval_callback(self, eval_callback: Any) -> None:
         """Store a reference to an EvalCallback to reuse its results."""
         self._eval_callback = eval_callback
@@ -146,6 +151,21 @@ class MLflowCallback(BaseCallback):
 
     def _on_training_start(self) -> None:
         mlflow.log_param("trainable_parameters", get_trainable_parameters(self.model))
+        try:
+            action_space = getattr(self.model, "action_space", None)
+            action_dim = int(np.prod(action_space.shape)) if action_space is not None else None
+            f_fwd, _, f_tot, _ = get_flop_estimate(self.model, action_dim=action_dim)
+            n_epochs = int(getattr(self.model, "n_epochs"))
+
+            flop_step = f_fwd + f_tot * n_epochs
+            self._flop_step_ = flop_step
+            mlflow.log_param("flop_step", flop_step)
+            mlflow.log_param("flop_per_update_total_TFLOPs",
+                            (flop_step * getattr(self.model, "n_steps") * getattr(self.model.get_env(), "num_envs", 1)) / 1e12)
+        
+        except Exception:
+            pass
+
 
     def _on_step(self) -> bool:
         """
@@ -172,6 +192,14 @@ class MLflowCallback(BaseCallback):
             if self.reward_hook is not None:
                 self.reward_hook(self.num_timesteps, mean_reward)
         return True
+        
+    def _on_training_end(self) -> None:  
+        try:
+            if self._flop_step_ is not None:
+                total_tflops = (self.model.num_timesteps * self._flop_step_) / 1e12
+                mlflow.log_metric("cum_tflops_total", total_tflops, step=self.model.num_timesteps)
+        except Exception:
+                pass
 
 
 class SaveBestModelCallback(BaseCallback):
