@@ -451,7 +451,7 @@ def compare_flop_grid(
     batches,                      # liste av (batch_id, tittel)
     units="TFLOPs",
     smooth_window=20,
-    ncols=3,
+    ncols=2,
     desired_order=("rank_2","rank_4","rank_8","rank_12","full"),
     sharey=False,
     suptitle="Compute Efficiency Across Tasks",
@@ -526,7 +526,7 @@ def compare_flop_grid(
 
             ts = np.asarray(timesteps, dtype=float)
             x_flops = (ts * flop_per_timestep) / scale  # skaler til valgt enhet
-
+            print(ts[-1])
             r = np.asarray(rewards, dtype=float)
             if r.size >= 3 and smooth_window > 1:
                 r_smooth = uniform_filter1d(r, size=smooth_window, mode="nearest")
@@ -605,25 +605,61 @@ if __name__ == "__main__":
     drawer_open = "a8f0a8a26899435ca4780bba8020325b"
     hammer = "0936c2ba1d4b457484e74ab3ef1e94b1"
     peg_unplug_side = "f2d9f82f650547b79d4fbe2f7ae64a15"
+    window_open = "8f9a7c48dc294c0d80b18267691d6f8a"
 
-    compare_flop_between_runs(basket_ball, title="Basket Ball", save_path="flop_vs_reward_basket_ball.png")
-    compare_flop_between_runs(button_press_wall, title="Button Press Wall", save_path="flop_vs_reward_button_press_wall.png")
-    compare_flop_between_runs(drawer_open, title="Drawer Open", save_path="flop_vs_reward_drawer_open.png")
-    compare_flop_between_runs(hammer, title="Hammer", save_path="flop_vs_reward_hammer.png")
-    compare_flop_between_runs(peg_unplug_side, title="Peg Unplug Side", save_path="flop_vs_reward_peg_unplug_side.png")
+    # compare_flop_between_runs(basket_ball, title="Basket Ball", save_path="flop_vs_reward_basket_ball.png")
+    # compare_flop_between_runs(button_press_wall, title="Button Press Wall", save_path="flop_vs_reward_button_press_wall.png")
+    # compare_flop_between_runs(drawer_open, title="Drawer Open", save_path="flop_vs_reward_drawer_open.png")
+    # compare_flop_between_runs(hammer, title="Hammer", save_path="flop_vs_reward_hammer.png")
+    # compare_flop_between_runs(peg_unplug_side, title="Peg Unplug Side", save_path="flop_vs_reward_peg_unplug_side.png")
+    # compare_flop_between_runs(window_open, title="Window Open", save_path="flop_vs_reward_window_open.png")
+
+    # compare_flop_grid(
+    #     batches=[
+    #         (basket_ball, "Basket Ball"),
+    #         (button_press_wall, "Button Press Wall"),
+    #         (drawer_open, "Drawer Open"),
+    #         (hammer, "Hammer"),
+    #         (peg_unplug_side, "Peg Unplug Side"),
+    #         (window_open, "Window Open"),
+    #     ],
+    #     units="TFLOPs",
+    #     smooth_window=20,
+    #     ncols=2,
+    #     sharey=True,
+    #     suptitle="Compute Efficiency",
+    #     save_path="flop_vs_reward_grid.png"
+    # )
+
+    basket_ball2 = "9797737bae4a4016ab3a92a874fb4003"
+    button_press_wall2 = "f77620834a27400789f1522b155bb411"
+    drawer_open2 = "6f90456e5ff44ee8946b20b5d1cbb392"
+    hammer2 = "cb140cfb0bce4fab952a71e96cf07c19"
+    peg_unplug_side2 = "e18164197ea24fd193ccd6f9d2cc27a5"
+    window_open2 = "8f9a7c48dc294c0d80b18267691d6f8a"
+
+    
+    # compare_flop_between_runs(basket_ball2, title="Basket Ball", save_path="flop_vs_reward_basket_ball2.png")
+    # compare_flop_between_runs(button_press_wall2, title="Button Press Wall", save_path="flop_vs_reward_button_press_wall2.png")
+    # compare_flop_between_runs(drawer_open2, title="Drawer Open", save_path="flop_vs_reward_drawer_open2.png")
+    # compare_flop_between_runs(hammer2, title="Hammer", save_path="flop_vs_reward_hammer2.png")
+    # compare_flop_between_runs(peg_unplug_side2, title="Peg Unplug Side", save_path="flop_vs_reward_peg_unplug_side2.png")
+    # compare_flop_between_runs(window_open2, title="Window Open", save_path="flop_vs_reward_window_open2.png")
+
 
     compare_flop_grid(
         batches=[
-            (basket_ball, "Basket Ball"),
-            (button_press_wall, "Button Press Wall"),
-            (drawer_open, "Drawer Open"),
-            (hammer, "Hammer"),
-            (peg_unplug_side, "Peg Unplug Side"),
+            (basket_ball2, "Basket Ball"),
+            (button_press_wall2, "Button Press Wall"),
+            (drawer_open2, "Drawer Open"),
+            (hammer2, "Hammer"),
+            (peg_unplug_side2, "Peg Unplug Side"),
+            (window_open2, "Window Open"),
         ],
         units="TFLOPs",
         smooth_window=20,
         ncols=2,
         sharey=True,
-        suptitle="Compute Efficiency",
-        save_path="flop_vs_reward_grid.png"
+        suptitle="Compute Efficiency (Run 2)",
+        save_path="flop_vs_reward_grid_run2.png"
     )
