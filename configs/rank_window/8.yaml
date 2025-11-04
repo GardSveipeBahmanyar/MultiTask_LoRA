@@ -1,0 +1,7 @@
+lora:
+  rank: 8
+
+training:
+  mt1_name: window-open-v3
+  run_name: lora_8
+  use_lora: true

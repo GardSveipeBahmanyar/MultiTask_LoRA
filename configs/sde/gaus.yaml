@@ -1,5 +1,0 @@
-model:
-  use_sde: false
-
-training:
-  run_name: gaus
