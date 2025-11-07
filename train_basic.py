@@ -22,7 +22,7 @@ model.save("baseline")
 baseline_model = PPO.load("baseline")
 
 lora_model = PPO(
-    LoRAActorCriticPolicy,
+    LoRAActorCriticPolicy,  # <- We made this
     env,
     policy_kwargs={
         "pretrained_model": baseline_model,
