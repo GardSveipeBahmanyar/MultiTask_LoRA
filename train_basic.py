@@ -13,7 +13,7 @@ env = gym.make(
 model = PPO(
     "MlpPolicy",
     env,
-    *hyperparams,
+    *hyperparams,  # The difficult part
 )
 model.learn(total_timesteps=25000)
 
@@ -28,5 +28,5 @@ lora_model = PPO(
         "pretrained_model": baseline_model,
         "lora_rank": 1,
     },
-    *hyperparams,
+    *hyperparams,  # The difficult part
 )
