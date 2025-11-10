@@ -15,7 +15,7 @@ model = PPO(
     env,
     *hyperparams,  # The difficult part
 )
-model.learn(total_timesteps=25000)
+model.learn(total_timesteps=2e6)
 
 model.save("baseline")
 
