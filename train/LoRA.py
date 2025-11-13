@@ -136,9 +136,16 @@ class LoRAActorCriticPolicy(ActorCriticPolicy):
         self.optimizer = self.optimizer_class(params, lr=lr, **self.optimizer_kwargs)
 
     def _cleanup_pretrained_model(self, model: PPO) -> None:
+        # Drop heavy references and ensure policy is not pinned to CUDA
         for attr in ("env", "_vec_normalize_env", "rollout_buffer", "replay_buffer"):
             if hasattr(model, attr):
                 setattr(model, attr, None)
 
-        if getattr(model, "policy", None) is self:
+        pol = getattr(model, "policy", None)
+        if pol is not None:
+            try:  # move to CPU if it was on CUDA to release GPU memory pressure
+                pol.to("cpu")  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            # Break reference to allow GC to reclaim memory
             model.policy = None

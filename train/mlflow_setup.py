@@ -526,9 +526,11 @@ def load_model(
         selected_local = ensure_file(artifact)  # attempt direct download by explicit path
         assert selected_local and selected_local.exists(), "Failed to download selected artifact"
 
-    # Load the model from the resolved local path
+    # Load the model from the resolved local path; force CPU to avoid accidental CUDA allocations
+    # Stable-Baselines3 defaults to device="auto" which may pick CUDA and trigger OOM on systems with visible GPUs.
+    device = "cpu"
     if env:
-        model = PPO.load(str(selected_local), env=env)
+        model = PPO.load(str(selected_local), env=env, device=device)
     else:
-        model = PPO.load(str(selected_local))
+        model = PPO.load(str(selected_local), device=device)
     return model, mt1_name
