@@ -1,5 +1,5 @@
 lora:
-  rank: 2
+  lora_rank: 2
 
 training:
   mt1_name: basketball-v3

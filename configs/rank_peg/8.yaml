@@ -1,5 +1,5 @@
 lora:
-  rank: 8
+  lora_rank: 8
 
 training:
   mt1_name: peg-unplug-side-v3
