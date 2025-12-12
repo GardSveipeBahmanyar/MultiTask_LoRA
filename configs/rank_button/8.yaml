@@ -1,0 +1,7 @@
+lora:
+  lora_rank: 8
+
+training:
+  mt1_name: button-press-topdown-wall-v3
+  run_name: lora_8
+  use_lora: true
