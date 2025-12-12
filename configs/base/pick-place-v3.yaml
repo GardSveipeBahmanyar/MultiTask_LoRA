@@ -1,7 +1,0 @@
-callback:
-  success_eval_episodes: 100
-  success_threshold: 0.99
-  stop_on_success: true
-
-training:
-  mt1_name: pick-place-v3
