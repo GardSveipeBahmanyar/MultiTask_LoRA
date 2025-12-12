@@ -1,10 +1,10 @@
 callback:
   calback_freq: 5000
   mlflow_multiplier: 2
-  success_multiplier: 10
+  success_multiplier: 5
   success_threshold: 0.98
   success_eval_episodes: 50
-  stop_on_success: false
+  stop_on_success: true
   render_end_only: true
   n_eval_episodes: 5
   live_reward_plot: false
@@ -30,7 +30,7 @@ model:
   learning_rate: 0.0001
   repeat_steps: 1
   use_sde: false
-  ent_coef: 0.008
+  ent_coef: 0.0
   clip_range: 0.15
   gae_lambda: 0.95
   gamma: 0.99
@@ -43,7 +43,7 @@ training:
   run_name: null
   run_folder: null
   model_folder: models
-  timesteps: 1e6
+  timesteps: 2e6
   run_id: null
   use_lora: false
   seed: -1
