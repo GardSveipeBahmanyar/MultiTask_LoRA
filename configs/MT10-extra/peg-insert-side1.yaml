@@ -1,0 +1,7 @@
+lora:
+  lora_rank: 1
+
+training:
+  mt1_name: peg-insert-side-v3
+  run_name: peg-insert-side1
+  use_lora: true
