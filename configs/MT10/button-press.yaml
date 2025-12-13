@@ -1,0 +1,6 @@
+lora:
+  lora_rank: 1
+
+training:
+  mt1_name: button-press-v3
+  use_lora: true

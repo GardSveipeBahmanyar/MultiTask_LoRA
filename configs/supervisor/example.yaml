@@ -1,0 +1,24 @@
+supervisor:
+  # How often the supervisor selects a working policy (in timesteps)
+  period: 1
+
+  # Optional: name of the Meta-World set (MT10, MT50, ML10, ML45)
+  mt_name: MT10
+
+  # When true, load best_model.zip for each run id
+  use_best: true
+
+  # MLflow run ID for the base policy (full, unfrozen policy)
+  base: "<RUN_ID_BASE>"
+
+  # Map of task names to MLflow run IDs for adapted LoRA policies
+  adapters:
+    pick-place-v3: "<RUN_ID_PICK_PLACE_V3>"
+    drawer-open-v3: "<RUN_ID_DRAWER_OPEN_V3>"
+    hammer-v3: "<RUN_ID_HAMMER_V3>"
+
+  # Total timesteps to train the supervisor
+  timesteps: 1000000
+
+  # Name for the MLflow run for the supervisor training
+  run_name: supervisor-mt10

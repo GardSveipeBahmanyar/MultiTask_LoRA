@@ -1,0 +1,6 @@
+lora:
+  lora_rank: 1
+
+training:
+  mt1_name: window-close-v3
+  use_lora: true
