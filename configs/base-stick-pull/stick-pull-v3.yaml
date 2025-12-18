@@ -1,0 +1,7 @@
+callback:
+  success_threshold: 1.0
+
+training:
+  mt1_name: stick-pull-v3
+  run_id: null
+  end_render_runs: 3

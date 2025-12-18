@@ -1,5 +1,0 @@
-callback:
-  success_threshold: 1.0
-
-training:
-  mt1_name: reach-v3
