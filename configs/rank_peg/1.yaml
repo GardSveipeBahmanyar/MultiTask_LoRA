@@ -2,6 +2,6 @@ lora:
   lora_rank: 1
 
 training:
-  mt1_name: pick-place-v3
+  mt1_name: peg-unplug-side-v3
   run_name: lora_1
   use_lora: true
