@@ -44,7 +44,7 @@ training:
   run_folder: null
   model_folder: models
   timesteps: 2e6
-  run_id: 8c3049be9fa848bfa616f96b35839e0c
+  run_id: b45a8c45b1aa4add9d04c8e31f1d7cbd
   use_lora: false
   seed: -1
   vec_normalize: true
